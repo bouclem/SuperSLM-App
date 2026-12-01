@@ -54,13 +54,20 @@ jobs:
 
       # TODO(release): code-sign the exe (needs cert secrets), matrix for linux/mac builds,
       #                  upload the raw exe as a workflow artifact too
+      - name: Checksums
+        if: steps.check.outputs.skip != 'true'
+        shell: bash
+        run: |
+          cd dist
+          sha256sum *.exe | tee SHA256SUMS.txt
+
       - name: Publish nightly release
         if: steps.check.outputs.skip != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ steps.check.outputs.tag }}" dist/*.exe \
+          gh release create "${{ steps.check.outputs.tag }}" dist/*.exe dist/SHA256SUMS.txt \
             --title "Nightly ${{ steps.check.outputs.tag }}" \
             --notes "Automated nightly build of commit ${{ github.sha }}." \
             --prerelease

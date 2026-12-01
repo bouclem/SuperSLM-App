@@ -1,10 +1,16 @@
 import type { ChildProcess } from 'node:child_process';
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
 const BIN = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server';
+
+// random per app run — without it any local process (or a website hitting
+// 127.0.0.1) could drive the backend: read chats, burn GPU, feed it models
+const API_KEY = randomBytes(24).toString('hex');
+const AUTH = { Authorization: `Bearer ${API_KEY}` };
 const READY_TIMEOUT_MS = 120000;
 const IDLE_CHECK_MS = 30000;
 const KILL_TIMEOUT_MS = 3000;
@@ -165,6 +171,7 @@ export const startBackend = (modelPath: string): BackendStatus => {
   ];
   if (launch.gpuLayers >= 0) args.push('--n-gpu-layers', String(launch.gpuLayers));
   if (launch.threads > 0) args.push('--threads', String(launch.threads));
+  args.push('--api-key', API_KEY);
   const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
   proc = child;
   activePort = launch.port;
@@ -189,7 +196,7 @@ export const waitReady = async (): Promise<void> => {
   while (Date.now() < deadline) {
     if (!proc) throw new Error(`Backend stopped${lastError ? `: ${lastError}` : ''}`);
     try {
-      const res = await fetch(`${base()}/health`);
+      const res = await fetch(`${base()}/health`, { headers: AUTH });
       if (res.ok) {
         ready = true;
         touch();
@@ -297,7 +304,7 @@ export const chatCompletion = async (
   try {
     const res = await fetch(`${base()}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...AUTH },
       signal: ctrl.signal,
       body: JSON.stringify({
         model: 'local',

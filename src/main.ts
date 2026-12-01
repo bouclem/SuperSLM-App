@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { execFile } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,14 @@ import { PassThrough, Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
+import {
+  cancelDownload,
+  enqueueDownload,
+  listDownloads,
+  onDownloadEvent,
+  pauseDownload,
+  resumeDownload
+} from './downloads';
 import {
   abortChat,
   chatCompletion,
@@ -81,6 +90,13 @@ async function createWindow(): Promise<void> {
         if (r.response === 1) win.destroy();
       });
   });
+
+  // the window only ever shows the local app — block navigation elsewhere and
+  // popups; external links go through app:openExternal instead
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file://')) e.preventDefault();
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   void win.loadFile(path.join(__dirname, '..', 'src', 'renderer', 'index.html'));
   if (settings.devtools) win.webContents.openDevTools({ mode: 'detach' });
@@ -287,7 +303,17 @@ ipcMain.handle('models:detail', async (_event, id: unknown) => {
   };
 });
 
-//TODO(downloads): pause/cancel + resume (HF supports Range), sha256 verify, download queue
+// download events are broadcast to every window — a download outlives the
+// detail view it was started from, and Library may want to refresh too
+onDownloadEvent((info) => {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.webContents.isDestroyed()) win.webContents.send('models:progress', info);
+  }
+});
+
+const validDownloadId = (id: unknown): id is string =>
+  typeof id === 'string' && id.length > 0 && id.length < 1024;
+
 ipcMain.handle('models:download', async (event, modelId: unknown, repo: unknown, file: unknown) => {
   if (
     typeof modelId !== 'string' ||
@@ -318,38 +344,25 @@ ipcMain.handle('models:download', async (event, modelId: unknown, repo: unknown,
     if (response !== 1) return { cancelled: true };
   }
 
-  const destDir = path.join(homedir(), '.lmsuperapp', 'models', modelId);
-  await mkdir(destDir, { recursive: true });
-  const dest = path.join(destDir, base);
-
-  const res = await fetch(`https://huggingface.co/${repo}/resolve/main/${file}`);
-  if (!res.ok || !res.body) throw new Error(`Download failed: ${res.status}`);
-  const total = Number(res.headers.get('x-linked-size') ?? res.headers.get('content-length') ?? 0);
-
-  let received = 0;
-  let lastSent = 0;
-  const counter = new PassThrough();
-  counter.on('data', (chunk: Buffer) => {
-    received += chunk.length;
-    if (received - lastSent >= PROGRESS_STEP) {
-      lastSent = received;
-      event.sender.send('models:progress', { file, received, total });
-    }
-  });
-
-  try {
-    await pipeline(
-      Readable.fromWeb(res.body as unknown as ReadableStream),
-      counter,
-      createWriteStream(dest)
-    );
-  } catch (err) {
-    event.sender.send('models:progress', { file, received, total, error: String(err) });
-    throw err;
-  }
-  event.sender.send('models:progress', { file, received, total, done: true, path: dest });
-  return { path: dest };
+  return enqueueDownload(modelId, repo, file);
 });
+
+ipcMain.handle('models:downloadPause', (_e, id: unknown) => {
+  if (!validDownloadId(id)) throw new Error('Bad download id');
+  return pauseDownload(id);
+});
+
+ipcMain.handle('models:downloadResume', (_e, id: unknown) => {
+  if (!validDownloadId(id)) throw new Error('Bad download id');
+  return resumeDownload(id);
+});
+
+ipcMain.handle('models:downloadCancel', (_e, id: unknown) => {
+  if (!validDownloadId(id)) throw new Error('Bad download id');
+  return cancelDownload(id);
+});
+
+ipcMain.handle('models:downloadList', () => listDownloads());
 
 ipcMain.handle('app:openExternal', (_e, url: unknown) => {
   if (typeof url !== 'string' || !/^https:\/\/[\w.-]+/.test(url)) {
@@ -358,7 +371,49 @@ ipcMain.handle('app:openExternal', (_e, url: unknown) => {
   return shell.openExternal(url);
 });
 
-//TODO(library): models:delete IPC to remove downloaded models from disk
+ipcMain.handle('models:delete', async (event, target: unknown) => {
+  if (typeof target !== 'string' || !target.toLowerCase().endsWith('.gguf')) {
+    throw new Error('Bad delete request');
+  }
+  const base = path.join(homedir(), '.lmsuperapp', 'models');
+  const resolved = path.resolve(target);
+  if (resolved !== base && !resolved.startsWith(base + path.sep)) {
+    throw new Error('Path outside the models dir');
+  }
+
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      buttons: ['Cancel', 'Delete'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'Delete model',
+      message: `Delete ${path.basename(resolved)}?`,
+      detail: 'The file is removed from disk permanently.'
+    });
+    if (response !== 1) return { cancelled: true };
+  }
+
+  // deleting the active model stops the backend and clears the selection
+  const settings = await loadSettings();
+  if (settings.modelFile === resolved) {
+    if (getBackendStatus().running) await stopBackend();
+    await patchSettings({ modelFile: '' });
+  }
+
+  await rm(resolved, { force: true });
+  // prune the org/model dirs if they are now empty
+  for (let dir = path.dirname(resolved); dir.startsWith(base + path.sep); dir = path.dirname(dir)) {
+    try {
+      await rm(dir, { recursive: false });
+    } catch {
+      break; // not empty — stop climbing
+    }
+  }
+  return { deleted: true };
+});
+
 ipcMain.handle('models:local', async () => {
   const base = path.join(homedir(), '.lmsuperapp', 'models');
   const out: { name: string; path: string; size: number }[] = [];
@@ -570,15 +625,21 @@ const BUILD_ASSET: Record<string, RegExp> = {
   'cuda-13.4': /bin-win-cuda-13\.4-x64\.zip$/i
 };
 
+interface LlamaAsset {
+  name: string;
+  browser_download_url: string;
+  digest?: string; // "sha256:<hex>" — GitHub computes it for every asset
+}
+
 interface LlamaRelease {
   tag_name?: string;
-  assets?: { name: string; browser_download_url: string }[];
+  assets?: LlamaAsset[];
 }
 
 // newest release that ships a Windows build for the chosen backend build
 const findLlamaRelease = async (
   build: string
-): Promise<{ tag: string; asset: { name: string; browser_download_url: string } }> => {
+): Promise<{ tag: string; asset: LlamaAsset }> => {
   const releases = (await (
     await fetch('https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10', {
       headers: { 'User-Agent': 'lmsuperapp' }
@@ -591,6 +652,18 @@ const findLlamaRelease = async (
   }
   throw new Error(`No ${build} build found in recent llama.cpp releases`);
 };
+
+const sha256File = (file: string): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const hash = createHash('sha256');
+    createReadStream(file)
+      .on('data', (chunk: Buffer) => hash.update(chunk))
+      .on('end', () => resolve(hash.digest('hex')))
+      .on('error', reject);
+  });
+
+// single quotes are the escape hazard in PowerShell single-quoted strings
+const psQuote = (s: string): string => `'${s.replace(/'/g, "''")}'`;
 
 ipcMain.handle('backend:latest', async () => {
   const settings = await loadSettings();
@@ -634,11 +707,25 @@ ipcMain.handle('backend:install', async (event) => {
     createWriteStream(zipPath)
   );
 
+  // verify the zip against the sha256 digest GitHub publishes for the asset —
+  // the archive is extracted and executed, so a tampered download means RCE
+  const digest = asset.digest ?? '';
+  if (!digest.startsWith('sha256:')) {
+    await rm(zipPath, { force: true });
+    throw new Error('No sha256 digest published for this release asset — refusing to install');
+  }
+  send('verify');
+  const actual = await sha256File(zipPath);
+  if (actual !== digest.slice('sha256:'.length).toLowerCase()) {
+    await rm(zipPath, { force: true });
+    throw new Error('sha256 mismatch on the llama.cpp download — file deleted');
+  }
+
   send('extract');
   await execFileAsync('powershell', [
     '-NoProfile',
     '-Command',
-    `Expand-Archive -LiteralPath '${zipPath}' -DestinationPath '${binDir}' -Force`
+    `Expand-Archive -LiteralPath ${psQuote(zipPath)} -DestinationPath ${psQuote(binDir)} -Force`
   ]);
   await rm(zipPath, { force: true });
   const status = getBackendStatus();

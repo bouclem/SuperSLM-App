@@ -1,4 +1,4 @@
-import { getSettings, localModels, patchSettings, pickGguf } from '../api';
+import { deleteModel, getSettings, localModels, patchSettings, pickGguf } from '../api';
 import { byId, escapeHtml } from '../core/dom';
 import { fileName, fmtBytes } from '../core/format';
 import { icon } from '../core/icons';
@@ -51,7 +51,7 @@ export const mountLibrary = (root: HTMLElement): void => {
               ${
                 m.local
                   ? `<button class="action-btn lib-remove" type="button" data-path="${escapeHtml(m.path)}">Remove</button>`
-                  : ''
+                  : `<button class="action-btn lib-delete" type="button" data-path="${escapeHtml(m.path)}">Delete</button>`
               }
               <button class="action-btn lib-use" type="button" data-path="${escapeHtml(m.path)}"${
                 active ? ' disabled' : ''
@@ -72,7 +72,6 @@ export const mountLibrary = (root: HTMLElement): void => {
           <p class="debug-none">Nothing here yet.</p>`;
 
         //TODO(library): list finetuned adapters + generated images/videos once those features exist
-        //TODO(library): Delete button for downloaded models (needs models:delete IPC)
 
         list.querySelectorAll<HTMLButtonElement>('.lib-use').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -91,6 +90,21 @@ export const mountLibrary = (root: HTMLElement): void => {
             })
               .then(render)
               .catch((err: unknown) => console.error('Failed to remove file:', err));
+          });
+        });
+
+        list.querySelectorAll<HTMLButtonElement>('.lib-delete').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            btn.disabled = true;
+            deleteModel(btn.dataset.path ?? '')
+              .then((res) => {
+                if (res.deleted) render();
+                else btn.disabled = false; // confirm dialog declined
+              })
+              .catch((err: unknown) => {
+                btn.disabled = false;
+                console.error('Failed to delete model:', err);
+              });
           });
         });
       })

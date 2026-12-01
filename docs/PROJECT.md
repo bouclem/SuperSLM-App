@@ -4,7 +4,8 @@ A desktop superapp for language models (LMs), built with Electron.
 
 ## Status
 
-v0.2.4 — LM SuperApp. Home dashboard (stat tiles), Models (HF sort + search, detail panel, GGUF downloads to
+v0.3.0 — LM SuperApp. Home dashboard (stat tiles), Models (HF sort + search, detail panel, queued GGUF downloads
+with pause/resume/cancel + sha256 verification to
 `~/.lmsuperapp/models/`, local .gguf picker), Chat (custom model select,
 chat history in `~/.lmsuperapp/chats/` with rename/delete hover actions,
 per-chat sampling params + system prompt, streaming replies with a stop
@@ -20,12 +21,19 @@ persist to `~/.lmsuperapp/settings.json`. App icon in
 `icons/` (regenerate via `node scripts/gen-icon.mjs`). `src/backend/` holds the
 Python side for future features. `src/llamacpp.ts`
 manages `llama-server` on a configurable port (default 8391): spawn with
-launch params (--ctx-size/--n-gpu-layers/--threads), /health polling,
+launch params (--ctx-size/--n-gpu-layers/--threads) and a random per-run
+--api-key, /health polling,
 OpenAI-style /v1/chat/completions with per-chat sampling, idle auto-stop,
 graceful SIGTERM-then-SIGKILL shutdown (also on app quit),
 status/start/stop IPC. Install
 button pulls the latest llama.cpp Windows release from GitHub into
-`~/.lmsuperapp/bin`. Renderer is modular: core/api/views.
+`~/.lmsuperapp/bin`, verifying the zip against the release asset's sha256
+digest before extracting. `src/downloads.ts` is the download manager:
+queue (one active at a time), pause/resume via HTTP Range on `.part` files,
+sha256 verification against HF blob metadata, events broadcast to all
+windows. `settings.json` carries a `settingsVersion` with a migration
+chain. The window denies navigation away from the local app and
+`window.open` popups. Renderer is modular: core/api/views.
 
 ## Stack
 
@@ -38,15 +46,20 @@ button pulls the latest llama.cpp Windows release from GitHub into
 ## Architecture
 
 - `src/main.ts` — `BrowserWindow` (sandboxed, context isolation on, node
-  integration off); IPC: `app:info`, `app:changelog`, `settings:get`,
+  integration off, navigation/popups locked down); IPC: `app:info`,
+  `app:changelog`, `settings:get`,
   `settings:patch` / `settings:export` / `settings:import` (validated JSON
   round-trip via save/open dialogs), `dialog:pickGguf`, `window:fullscreen`,
   `window:devtools`,
-  `models:list` / `models:detail` / `models:download` (proxies Hugging Face,
-  streams files to disk, `models:progress` events), `backend:*`
+  `models:list` / `models:detail` / `models:download*` (proxies Hugging Face,
+  download queue control, `models:progress` events), `models:delete`
+  (path-validated delete inside the models dir), `backend:*`
+- `src/downloads.ts` — download manager: queue, pause/resume/cancel via
+  HTTP Range on `.part` files, sha256 verification against HF metadata
 - `src/llamacpp.ts` — llama.cpp backend: locates `llama-server`, spawns it
   with the selected model on port 8391, reports status
-- `src/settings.ts` — `~/.lmsuperapp/` init, `settings.json` load/patch
+- `src/settings.ts` — `~/.lmsuperapp/` init, `settings.json` load/patch,
+  versioned schema + migrations
 - `src/preload.ts` — exposes `window.lmsuperapp` via `contextBridge`
 - `src/renderer/api.ts` — typed wrappers over `window.lmsuperapp`
 - `src/renderer/core/` — `dom.ts` (byId, escapeHtml), `tabs.ts` (router +
@@ -85,8 +98,9 @@ electron-builder (config in `package.json` → `build`) packages `out/`,
 `src/renderer/`, `src/backend/`, `docs/CHANGELOG.md` and the app icon into a
 NSIS installer. `.github/workflows/nightly.yml` runs nightly (cron + manual):
 skips when HEAD equals the last `nightly-*` tag, otherwise versions the build
-`<package.json version>-nightly.<sha>`, builds the `.exe`, and publishes a
-GitHub prerelease tagged `nightly-<sha>`.
+`<package.json version>-nightly.<sha>`, builds the `.exe`, generates
+`SHA256SUMS.txt`, and publishes a
+GitHub prerelease tagged `nightly-<sha>` with both files.
 
 ## Direction
 

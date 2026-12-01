@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 - 2026-12-01
+
+- Downloads are a real queue now: one active download at a time, pause/resume (HTTP Range, partial files survive in `.part`) and cancel buttons on every progress bar, downloads keep running when you leave the model detail, and reopening the detail restores their state
+- Every GGUF download is sha256-verified against Hugging Face metadata before landing in your library — a mismatch deletes the file and marks the row failed (with a Retry button); "done (unverified)" shows when HF publishes no hash
+- Library: Delete button for downloaded models — confirm dialog, stops the backend and clears the selection if the model was in use, prunes the emptied org/model folders
+- `settings.json` is now versioned (`settingsVersion`) with a migration chain; the legacy `~/.superslm` path remap became the v1→v2 migration, and files written by newer app versions round-trip unknown keys
+- Security: the llama.cpp install zip is verified against the sha256 digest GitHub publishes for each release asset — missing or mismatched digest refuses the install and deletes the zip (it is extracted and executed, so tampering means RCE)
+- Security: llama-server now launches with a random per-run `--api-key` and the app authenticates every request — other local processes or websites hitting 127.0.0.1 can no longer drive your backend
+- Security: PowerShell `Expand-Archive` paths are single-quote escaped (command-string injection hardening)
+- Security: the window blocks navigation away from the local app and denies `window.open` popups
+- Security: `escapeHtml` now escapes quotes too — attribute interpolation of HF filenames/model data can no longer be broken out of (XSS → IPC chain closed)
+- Nightly releases ship `SHA256SUMS.txt` next to the installer
+- Fixed IDEs red-squiggling the ambient `Lm*` types in renderer files — editors only auto-discover configs named exactly `tsconfig.json`, so a small `src/renderer/tsconfig.json` now extends the web config for editor resolution (build unchanged)
+
 ## 0.2.4 - 2026-11-11
 
 - Settings import/export (Settings > General > Settings file): Export writes `settings.json` via a save dialog, Import loads one back — every field validated by the normal settings rules and applied live (theme, text size, fullscreen, backend launch params)

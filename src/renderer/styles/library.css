@@ -56,6 +56,11 @@
   margin-top: 0;
 }
 
+.lib-delete {
+  flex: none;
+  margin-top: 0;
+}
+
 .lib-tag {
   padding: 1px 6px;
   border: 1px solid var(--line);

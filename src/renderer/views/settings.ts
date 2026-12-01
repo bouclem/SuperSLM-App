@@ -244,6 +244,8 @@ const initBackend = (): void => {
   backendProgressOff = onBackendProgress((p) => {
     if (p.stage === 'download' && p.total > 0) {
       installNote.textContent = `Downloading… ${Math.round((p.received / p.total) * 100)}%`;
+    } else if (p.stage === 'verify') {
+      installNote.textContent = 'Verifying checksum…';
     } else if (p.stage === 'extract') {
       installNote.textContent = 'Extracting…';
     }

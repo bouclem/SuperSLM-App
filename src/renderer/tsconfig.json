@@ -1,0 +1,7 @@
+{
+  // editors only auto-discover configs named exactly tsconfig.json — this one
+  // exists so the IDE resolves the ambient types in global.d.ts (LmSettings,
+  // LmBackendBuild, …); the build itself still uses tsconfig.web.json directly
+  "extends": "../../tsconfig.web.json",
+  "include": ["**/*.ts"]
+}

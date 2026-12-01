@@ -85,15 +85,53 @@ export async function ensureStorage(): Promise<void> {
 const remapPath = (p: string): string =>
   p.startsWith(legacyDir()) ? dataDir() + p.slice(legacyDir().length) : p;
 
-//TODO(settings): schema version + migration path once settings keep growing
+const SETTINGS_VERSION = 2;
+
+type RawSettings = Record<string, unknown>;
+
+// one entry per version bump: migrations[n] upgrades a v{n} file to v{n+1}
+const migrations: Record<number, (raw: RawSettings) => RawSettings> = {
+  // v1 -> v2: remap legacy ~/.superslm paths (pre-0.2.1 dir) to ~/.lmsuperapp
+  1: (raw) => {
+    const next = { ...raw };
+    if (typeof next.modelFile === 'string') next.modelFile = remapPath(next.modelFile);
+    if (Array.isArray(next.localFiles)) {
+      next.localFiles = next.localFiles.map((f) => (typeof f === 'string' ? remapPath(f) : f));
+    }
+    return next;
+  }
+};
+
+// walk the migration chain; unknown keys ride along untouched so a file written
+// by a NEWER app version survives a downgrade round-trip
+const migrate = (raw: RawSettings): { data: RawSettings; migrated: boolean } => {
+  let version = typeof raw.settingsVersion === 'number' ? raw.settingsVersion : 1;
+  if (version > SETTINGS_VERSION) {
+    console.error(`settings.json is v${version}, newest known is v${SETTINGS_VERSION} — loading as-is`);
+    return { data: raw, migrated: false };
+  }
+  let data = { ...raw };
+  let migrated = false;
+  while (version < SETTINGS_VERSION) {
+    const step = migrations[version];
+    if (!step) break;
+    data = step(data);
+    version += 1;
+    migrated = true;
+  }
+  data.settingsVersion = SETTINGS_VERSION;
+  return { data, migrated };
+};
+
 export async function loadSettings(): Promise<LmSettings> {
   await ensureStorage();
   try {
     const raw = await readFile(settingsPath(), 'utf8');
-    const s = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } as LmSettings;
-    s.modelFile = remapPath(s.modelFile);
-    s.localFiles = s.localFiles.map(remapPath);
-    return s;
+    const { data, migrated } = migrate(JSON.parse(raw) as RawSettings);
+    if (migrated) {
+      await writeFile(settingsPath(), JSON.stringify(data, null, 2) + '\n', 'utf8');
+    }
+    return { ...DEFAULT_SETTINGS, ...data } as LmSettings;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
       console.error('Failed to read settings.json, using defaults:', err);
@@ -188,6 +226,7 @@ export async function patchSettings(
     next.threads = patch.threads;
   }
   await ensureStorage();
-  await writeFile(settingsPath(), JSON.stringify(next, null, 2) + '\n', 'utf8');
+  const out = { ...next, settingsVersion: SETTINGS_VERSION };
+  await writeFile(settingsPath(), JSON.stringify(out, null, 2) + '\n', 'utf8');
   return next;
 }

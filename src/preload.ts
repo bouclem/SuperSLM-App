@@ -17,6 +17,14 @@ contextBridge.exposeInMainWorld('lmsuperapp', {
   getModelDetail: (id: string): Promise<unknown> => ipcRenderer.invoke('models:detail', id),
   downloadModel: (id: string, repo: string, file: string): Promise<unknown> =>
     ipcRenderer.invoke('models:download', id, repo, file),
+  pauseDownload: (id: string): Promise<unknown> =>
+    ipcRenderer.invoke('models:downloadPause', id),
+  resumeDownload: (id: string): Promise<unknown> =>
+    ipcRenderer.invoke('models:downloadResume', id),
+  cancelDownload: (id: string): Promise<unknown> =>
+    ipcRenderer.invoke('models:downloadCancel', id),
+  listDownloads: (): Promise<unknown> => ipcRenderer.invoke('models:downloadList'),
+  deleteModel: (path: string): Promise<unknown> => ipcRenderer.invoke('models:delete', path),
   openExternal: (url: string): Promise<unknown> =>
     ipcRenderer.invoke('app:openExternal', url),
   onModelProgress: (cb: (p: unknown) => void) => {

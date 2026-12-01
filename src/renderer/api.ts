@@ -37,14 +37,28 @@ export const downloadModel = (
   id: string,
   repo: string,
   file: string
-): Promise<{ path?: string; cancelled?: boolean }> =>
+): Promise<LmDownloadInfo | { cancelled: true }> =>
   requireApi().downloadModel(id, repo, file);
+
+export const pauseDownload = (id: string): Promise<LmDownloadInfo | null> =>
+  requireApi().pauseDownload(id);
+
+export const resumeDownload = (id: string): Promise<LmDownloadInfo | null> =>
+  requireApi().resumeDownload(id);
+
+export const cancelDownload = (id: string): Promise<LmDownloadInfo | null> =>
+  requireApi().cancelDownload(id);
+
+export const listDownloads = (): Promise<LmDownloadInfo[]> => requireApi().listDownloads();
+
+export const deleteModel = (path: string): Promise<{ deleted?: boolean; cancelled?: boolean }> =>
+  requireApi().deleteModel(path);
 
 export const openExternal = (url: string): Promise<unknown> =>
   requireApi().openExternal(url);
 
 export const onModelProgress = (
-  cb: (p: LmDownloadProgress) => void
+  cb: (p: LmDownloadInfo) => void
 ): (() => void) => requireApi().onModelProgress(cb);
 
 export const getBackendStatus = (): Promise<LmBackendStatus> =>

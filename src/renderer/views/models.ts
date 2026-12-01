@@ -1,11 +1,15 @@
 import {
+  cancelDownload,
   downloadModel,
   getModelDetail,
   getSettings,
+  listDownloads,
   listModels,
   onModelProgress,
   openExternal,
-  pickGguf
+  pauseDownload,
+  pickGguf,
+  resumeDownload
 } from '../api';
 import { reportDebug } from '../core/debug';
 import { byId, escapeHtml } from '../core/dom';
@@ -147,6 +151,108 @@ export const mountModels = (root: HTMLElement): void => {
     timer = window.setTimeout(() => void load(), DEBOUNCE_MS);
   };
 
+  // per-row download controls: progress bar + pause/resume/cancel buttons,
+  // driven by models:progress events broadcast from the main process
+  const ensureDlControls = (row: Element): void => {
+    if (row.querySelector('.dl-progress')) return;
+    row.querySelector('.dl-btn')?.remove();
+    row.querySelector('.dl-error')?.remove();
+    const wrap = document.createElement('span');
+    wrap.className = 'dl-controls';
+    wrap.innerHTML = `
+      <div class="dl-progress"><div class="dl-fill"></div><span class="dl-pct">…</span></div>
+      <button class="action-btn dl-ctl" type="button" data-act="pause">Pause</button>
+      <button class="action-btn dl-ctl" type="button" data-act="resume" hidden>Resume</button>
+      <button class="action-btn dl-ctl" type="button" data-act="cancel">Cancel</button>`;
+    row.appendChild(wrap);
+    wrap.querySelectorAll<HTMLButtonElement>('.dl-ctl').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = downloadId(row);
+        if (!id) return;
+        const act = btn.dataset.act;
+        const call =
+          act === 'pause' ? pauseDownload : act === 'resume' ? resumeDownload : cancelDownload;
+        call(id).catch((err: unknown) => reportDebug('models.downloadCtl', err));
+      });
+    });
+  };
+
+  const dropDlControls = (row: Element, file: string, repo: string, label = 'Download'): void => {
+    row.querySelector('.dl-controls')?.remove();
+    if (row.querySelector('.dl-btn')) return;
+    const btn = document.createElement('button');
+    btn.className = 'action-btn dl-btn';
+    btn.type = 'button';
+    btn.textContent = label;
+    wireDownload(btn, currentDetailId, repo, file);
+    row.appendChild(btn);
+  };
+
+  const applyDlState = (row: Element, p: LmDownloadInfo): void => {
+    if (p.state === 'cancelled') {
+      dropDlControls(row, p.file, p.repo);
+      return;
+    }
+    if (p.state === 'failed') {
+      dropDlControls(row, p.file, p.repo, 'Retry');
+      const note = document.createElement('span');
+      note.className = 'dl-error';
+      note.textContent = p.error ? p.error.replace(/^Error: /, '').slice(0, 120) : 'failed';
+      row.appendChild(note);
+      return;
+    }
+    ensureDlControls(row);
+    const fill = row.querySelector<HTMLElement>('.dl-fill');
+    const pct = row.querySelector<HTMLElement>('.dl-pct');
+    const pauseBtn = row.querySelector<HTMLButtonElement>('[data-act="pause"]');
+    const resumeBtn = row.querySelector<HTMLButtonElement>('[data-act="resume"]');
+    const cancelBtn = row.querySelector<HTMLButtonElement>('[data-act="cancel"]');
+    if (!fill || !pct || !pauseBtn || !resumeBtn || !cancelBtn) return;
+
+    const ratio = p.total > 0 ? Math.min(p.received / p.total, 1) : 0;
+    fill.style.width = `${Math.round(ratio * 100)}%`;
+    pauseBtn.hidden = p.state !== 'downloading';
+    resumeBtn.hidden = p.state !== 'paused';
+    cancelBtn.hidden = p.state === 'verifying' || p.state === 'done';
+
+    if (p.state === 'done') {
+      fill.style.width = '100%';
+      pct.textContent = p.verified ? 'done' : 'done (unverified)';
+      pauseBtn.hidden = true;
+      resumeBtn.hidden = true;
+    } else if (p.state === 'queued') {
+      pct.textContent = 'queued';
+    } else if (p.state === 'paused') {
+      pct.textContent = `paused ${Math.round(ratio * 100)}%`;
+    } else if (p.state === 'verifying') {
+      pct.textContent = 'verifying…';
+    } else {
+      pct.textContent = p.total > 0 ? `${Math.round(ratio * 100)}%` : fmtBytes(p.received);
+    }
+  };
+
+  const downloadId = (row: Element): string | null => {
+    const file = row.getAttribute('data-file');
+    const repo = row.getAttribute('data-repo');
+    return file && repo ? `${repo}:${file}` : null;
+  };
+
+  // rows whose download is already running/queued/done get their controls back
+  const restoreDlStates = (): void => {
+    listDownloads()
+      .then((infos) => {
+        for (const info of infos) {
+          const row = detail.querySelector(
+            `[data-file="${CSS.escape(info.file)}"][data-repo="${CSS.escape(info.repo)}"]`
+          );
+          if (row) applyDlState(row, info);
+        }
+      })
+      .catch((err: unknown) => reportDebug('models.downloadList', err));
+  };
+
+  let currentDetailId = '';
+
   const wireDownload = (
     btn: HTMLButtonElement,
     modelId: string,
@@ -157,21 +263,16 @@ export const mountModels = (root: HTMLElement): void => {
       const row = btn.closest('.dl-row');
       if (!row) return;
       btn.disabled = true;
-      btn.hidden = true;
-      const bar = document.createElement('div');
-      bar.className = 'dl-progress';
-      bar.innerHTML = `<div class="dl-fill"></div><span class="dl-pct">…</span>`;
-      row.appendChild(bar);
       downloadModel(modelId, repo, file)
         .then((res) => {
-          if (res.cancelled) {
-            bar.remove();
-            btn.disabled = false;
-            btn.hidden = false;
+          if ('cancelled' in res && res.cancelled) {
+            btn.disabled = false; // confirm dialog declined
+            return;
           }
+          if ('state' in res) applyDlState(row, res);
         })
         .catch((err) => {
-          bar.querySelector('.dl-pct')!.textContent = 'failed';
+          btn.disabled = false;
           reportDebug('models.download', err);
         });
     });
@@ -198,7 +299,7 @@ export const mountModels = (root: HTMLElement): void => {
           ${d.files.map((f) => {
             const q = quantOf(f.name);
             return `
-            <li class="dl-row" data-file="${escapeHtml(f.name)}">
+            <li class="dl-row" data-file="${escapeHtml(f.name)}" data-repo="${escapeHtml(f.repo)}">
               ${q ? `<span class="dl-quant">${escapeHtml(q)}</span>` : ''}
               <span class="dl-name" title="${escapeHtml(f.repo === d.id ? f.name : `${f.repo}/${f.name}`)}">${escapeHtml(f.name)}</span>
               <span class="dl-size">${fmtBytes(f.size)}</span>
@@ -221,9 +322,11 @@ export const mountModels = (root: HTMLElement): void => {
         btn.classList.remove('is-done');
       }, 1200);
     });
+    currentDetailId = d.id;
     detail.querySelectorAll<HTMLButtonElement>('.dl-btn').forEach((btn) => {
       wireDownload(btn, d.id, btn.dataset.repo ?? d.id, btn.dataset.dl ?? '');
     });
+    restoreDlStates();
     renderMath(detail);
     detail.scrollTop = 0;
   };
@@ -257,19 +360,11 @@ export const mountModels = (root: HTMLElement): void => {
 
   onModelProgress((p) => {
     if (!detailOpen) return;
-    const row = detail.querySelector(`[data-file="${CSS.escape(p.file)}"]`);
+    const row = detail.querySelector(
+      `[data-file="${CSS.escape(p.file)}"][data-repo="${CSS.escape(p.repo)}"]`
+    );
     if (!row) return;
-    const fill = row.querySelector<HTMLElement>('.dl-fill');
-    const pct = row.querySelector<HTMLElement>('.dl-pct');
-    if (!fill || !pct) return;
-    if (p.error) {
-      pct.textContent = 'failed';
-      return;
-    }
-    const ratio = p.total > 0 ? Math.min(p.received / p.total, 1) : 0;
-    fill.style.width = `${Math.round(ratio * 100)}%`;
-    pct.textContent = p.done ? 'done' : p.total > 0 ? `${Math.round(ratio * 100)}%` : fmtBytes(p.received);
-    if (p.done) row.querySelector<HTMLButtonElement>('.dl-btn')?.remove();
+    applyDlState(row, p);
   });
 
   localBtn.addEventListener('click', () => {

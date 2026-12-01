@@ -285,6 +285,29 @@
   font-size: 10.5px;
 }
 
+.dl-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.dl-ctl {
+  margin-top: 0;
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.dl-error {
+  flex: none;
+  max-width: 220px;
+  overflow: hidden;
+  color: #e0655f;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .detail-desc {
   max-width: 760px;
   margin-inline: auto;

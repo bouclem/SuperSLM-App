@@ -68,13 +68,26 @@ interface LmModelDetail {
   files: LmModelFile[];
 }
 
-interface LmDownloadProgress {
+type LmDownloadState =
+  | 'queued'
+  | 'downloading'
+  | 'paused'
+  | 'verifying'
+  | 'done'
+  | 'failed'
+  | 'cancelled';
+
+interface LmDownloadInfo {
+  id: string;
+  modelId: string;
+  repo: string;
   file: string;
+  state: LmDownloadState;
   received: number;
   total: number;
-  done?: boolean;
   path?: string;
   error?: string;
+  verified?: boolean;
 }
 
 interface LmBackendStatus {
@@ -115,7 +128,7 @@ interface LmChatMessage {
 }
 
 interface LmInstallProgress {
-  stage: 'fetch' | 'download' | 'extract' | 'done';
+  stage: 'fetch' | 'download' | 'verify' | 'extract' | 'done';
   received: number;
   total: number;
 }
@@ -149,9 +162,14 @@ interface LmApi {
     id: string,
     repo: string,
     file: string
-  ) => Promise<{ path?: string; cancelled?: boolean }>;
+  ) => Promise<LmDownloadInfo | { cancelled: true }>;
+  pauseDownload: (id: string) => Promise<LmDownloadInfo | null>;
+  resumeDownload: (id: string) => Promise<LmDownloadInfo | null>;
+  cancelDownload: (id: string) => Promise<LmDownloadInfo | null>;
+  listDownloads: () => Promise<LmDownloadInfo[]>;
+  deleteModel: (path: string) => Promise<{ deleted?: boolean; cancelled?: boolean }>;
   openExternal: (url: string) => Promise<unknown>;
-  onModelProgress: (cb: (p: LmDownloadProgress) => void) => () => void;
+  onModelProgress: (cb: (p: LmDownloadInfo) => void) => () => void;
   getBackendStatus: () => Promise<LmBackendStatus>;
   startBackend: (modelPath: string) => Promise<LmBackendStatus>;
   stopBackend: () => Promise<LmBackendStatus>;
