@@ -4,7 +4,7 @@ A desktop superapp for language models (LMs), built with Electron.
 
 ## Status
 
-v0.3.0 — LM SuperApp. Home dashboard (stat tiles), Models (HF sort + search, detail panel, queued GGUF downloads
+v0.3.1 — LM SuperApp. Home dashboard (stat tiles), Models (HF sort + search, detail panel, queued GGUF downloads
 with pause/resume/cancel + sha256 verification to
 `~/.lmsuperapp/models/`, local .gguf picker), Chat (custom model select,
 chat history in `~/.lmsuperapp/chats/` with rename/delete hover actions,

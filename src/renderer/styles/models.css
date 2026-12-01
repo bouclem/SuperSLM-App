@@ -302,10 +302,19 @@
   flex: none;
   max-width: 220px;
   overflow: hidden;
-  color: #e0655f;
+  color: var(--err);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dl-done {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--faint);
+  font-size: 10.5px;
 }
 
 .detail-desc {

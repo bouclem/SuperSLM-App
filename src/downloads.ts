@@ -123,6 +123,9 @@ const partSize = async (part: string): Promise<number> => {
 // so TypeScript doesn't treat the state as frozen at 'downloading'
 const stateOf = (t: Task): DownloadState => t.state;
 
+//TODO(downloads): resume .part files left behind by an app restart (they are
+//valid partial data — scan the models dir on boot and offer to continue)
+
 // one active download at a time — everything else waits in the queue
 const pump = (): void => {
   if ([...tasks.values()].some((t) => t.state === 'downloading' || t.state === 'verifying')) {

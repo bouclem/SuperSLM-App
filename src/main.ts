@@ -442,6 +442,9 @@ ipcMain.handle('models:local', async () => {
   return out;
 });
 
+//TODO(backend): safetensors support (0.3.2) — python backend in src/backend
+//serving OpenAI-compatible endpoints, multi-backend routing by model type,
+//trust_remote_code gated behind a setting
 ipcMain.handle('backend:status', () => getBackendStatus());
 ipcMain.handle('backend:start', (_event, modelPath: unknown) =>
   startBackend(typeof modelPath === 'string' ? modelPath : '')

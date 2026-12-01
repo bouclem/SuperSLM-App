@@ -5,6 +5,7 @@ import {
   getSettings,
   listDownloads,
   listModels,
+  localModels,
   onModelProgress,
   openExternal,
   pauseDownload,
@@ -278,7 +279,11 @@ export const mountModels = (root: HTMLElement): void => {
     });
   };
 
-  const renderDetail = (d: LmModelDetail): void => {
+  //TODO(models): re-download option for in-library files (corrupt recovery)
+  const renderDetail = (d: LmModelDetail, downloaded: Set<string>): void => {
+    const baseName = (f: string): string => f.split(/[\\/]/).pop() ?? f;
+    const isDownloaded = (f: string): boolean => downloaded.has(`${d.id} — ${baseName(f)}`);
+
     detail.innerHTML = `
       <button class="detail-back" id="detail-back" type="button">← Back to list</button>
       <h2 class="page-title detail-title">
@@ -303,7 +308,11 @@ export const mountModels = (root: HTMLElement): void => {
               ${q ? `<span class="dl-quant">${escapeHtml(q)}</span>` : ''}
               <span class="dl-name" title="${escapeHtml(f.repo === d.id ? f.name : `${f.repo}/${f.name}`)}">${escapeHtml(f.name)}</span>
               <span class="dl-size">${fmtBytes(f.size)}</span>
-              <button class="action-btn dl-btn" type="button" data-repo="${escapeHtml(f.repo)}" data-dl="${escapeHtml(f.name)}">Download</button>
+              ${
+                isDownloaded(f.name)
+                  ? '<span class="dl-done">In library</span>'
+                  : `<button class="action-btn dl-btn" type="button" data-repo="${escapeHtml(f.repo)}" data-dl="${escapeHtml(f.name)}">Download</button>`
+              }
             </li>`;
           }).join('')}
         </ul>` : ''}
@@ -340,8 +349,11 @@ export const mountModels = (root: HTMLElement): void => {
       <button class="detail-back" id="detail-back" type="button">← Back to list</button>
       <p class="model-status">Loading…</p>`;
     byId<HTMLButtonElement>('detail-back').addEventListener('click', closeDetail);
-    getModelDetail(id)
-      .then(renderDetail)
+    Promise.all([
+      getModelDetail(id),
+      localModels().catch(() => [] as LmLocalModel[])
+    ])
+      .then(([d, local]) => renderDetail(d, new Set(local.map((m) => m.name))))
       .catch((err) => {
         detail.innerHTML = `
           <button class="detail-back" id="detail-back" type="button">← Back to list</button>

@@ -72,6 +72,7 @@ export const mountLibrary = (root: HTMLElement): void => {
           <p class="debug-none">Nothing here yet.</p>`;
 
         //TODO(library): list finetuned adapters + generated images/videos once those features exist
+        //TODO(library): backend-type badge (gguf vs safetensors) once safetensors land in 0.3.2
 
         list.querySelectorAll<HTMLButtonElement>('.lib-use').forEach((btn) => {
           btn.addEventListener('click', () => {

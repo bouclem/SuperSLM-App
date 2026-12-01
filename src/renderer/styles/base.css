@@ -672,6 +672,16 @@ body {
 
 /* ---- feedback micro-states ---- */
 
+:root {
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.model-status.is-error,
+.model-note.is-error {
+  color: var(--err);
+}
+
 .action-btn:active,
 .icon-btn:active,
 .nav-item:active,
@@ -685,11 +695,36 @@ body {
 }
 
 .csel-menu {
-  animation: popIn 0.12s ease;
+  animation: popIn 0.12s var(--ease-out-quint);
 }
 
 .tab.is-visible {
-  animation: tabIn 0.15s ease;
+  animation: tabIn 0.15s var(--ease-out-quart);
+}
+
+.msg-in {
+  animation: msgIn 0.22s var(--ease-out-quart);
+}
+
+@keyframes msgIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 .code-copy.is-done,

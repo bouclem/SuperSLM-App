@@ -142,8 +142,6 @@ export const mountChat = (root: HTMLElement): void => {
       </aside>
     </div>`;
 
-  //TODO(chat): Ctrl+Up edit-last-message shortcut
-
   const scroll = byId('chat-scroll');
   let empty = byId('chat-empty');
   const form = byId('chat-form') as HTMLFormElement;
@@ -267,7 +265,7 @@ export const mountChat = (root: HTMLElement): void => {
   const addMsg = (kind: string, html: string): HTMLElement => {
     empty.hidden = true;
     const div = document.createElement('div');
-    div.className = `msg msg-${kind}`;
+    div.className = `msg msg-${kind} msg-in`;
     div.innerHTML = `<div class="msg-body">${html}</div>`;
     scroll.appendChild(div);
     scroll.scrollTop = scroll.scrollHeight;
@@ -316,7 +314,7 @@ export const mountChat = (root: HTMLElement): void => {
     return parts.length ? `<div class="msg-stats">${parts.join('')}</div>` : '';
   };
 
-  const renderAll = (toBottom = true): void => {
+  const renderAll = (toBottom = true, animateLast = false): void => {
     const atBottom =
       scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 40;
     scroll.innerHTML = '';
@@ -330,6 +328,7 @@ export const mountChat = (root: HTMLElement): void => {
       return;
     }
     history.forEach((m, i) => scroll.appendChild(msgEl(m, i)));
+    if (animateLast) scroll.lastElementChild?.classList.add('msg-in');
     renderMath(scroll);
     if (toBottom || atBottom) scroll.scrollTop = scroll.scrollHeight;
   };
@@ -361,7 +360,7 @@ export const mountChat = (root: HTMLElement): void => {
           ts: Date.now(),
           stats: [{ tps: res.tokPerSec, approx: res.approx }]
         });
-        renderAll();
+        renderAll(true, true);
         save();
         if (!res.stopped) notifyReply(res.content);
       })
@@ -568,8 +567,19 @@ export const mountChat = (root: HTMLElement): void => {
     }
     history.push({ role: 'user', versions: [text], vi: 0, ts: Date.now() });
     input.value = '';
-    renderAll();
+    renderAll(true, true);
     runCompletion(true);
+  });
+
+  // Ctrl+Up in the input opens the inline editor on your last message —
+  // only with an empty input so a half-typed draft is never discarded
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' || !e.ctrlKey || pending || input.value.trim()) return;
+    const index = history.map((m) => m.role).lastIndexOf('user');
+    if (index === -1) return;
+    e.preventDefault();
+    renderAll(false);
+    editAt(index);
   });
 
   refreshModels();

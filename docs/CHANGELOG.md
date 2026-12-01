@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1 - 2026-12-01
+
+- Ctrl+Up in the chat input opens the inline editor on your last message (implements the longstanding TODO) — only fires on an empty input so a half-typed draft is never discarded
+- GGUF files already in your library now show an "In library" pill in the model detail instead of a Download button — no more accidental re-downloads
+- Error text is actually red now: the `.is-error` class used by model/status messages was never styled, so failures looked identical to normal text
+- Little animation pass: new messages slide in, settings pages fade like tabs do, entrance easings switched to refined cubic-bezier curves, and the whole app now respects `prefers-reduced-motion`
+- Download error notes use the theme `--err` color instead of a hardcoded red
+- TODO gardening: completed TODOs removed, new ones planted (resume downloads after app restart, safetensors backend in 0.3.2, re-download option, backend-type badges)
+
 ## 0.3.0 - 2026-12-01
 
 - Downloads are a real queue now: one active download at a time, pause/resume (HTTP Range, partial files survive in `.part`) and cancel buttons on every progress bar, downloads keep running when you leave the model detail, and reopening the detail restores their state

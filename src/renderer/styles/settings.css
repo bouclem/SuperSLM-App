@@ -32,6 +32,7 @@
 
 .settings-page.is-visible {
   display: block;
+  animation: tabIn 0.15s var(--ease-out-quart);
 }
 
 .section-group {
