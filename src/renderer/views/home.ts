@@ -1,6 +1,11 @@
-import { getBackendStatus, getSettings, localModels } from '../api';
+import { chatsList, getBackendStatus, getSettings, localModels } from '../api';
+import { openChatById } from '../core/chats';
+import { escapeHtml } from '../core/dom';
 import { fileName } from '../core/format';
 import { onTabOpen, showTab } from '../core/tabs';
+
+const fmtDay = (ts: number): string =>
+  new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 const greetingFor = (hour: number): string =>
   hour < 5
@@ -32,9 +37,20 @@ export const mountHome = (root: HTMLElement): void => {
       </button>
     </div>
 
-    <div class="meta"><span id="date-line"></span></div>`;
+    <div class="home-activity">
+      <div class="home-grid" id="h-continue-grid" hidden>
+        <button class="home-tile home-tile-wide" type="button" id="h-continue">
+          <span class="tile-num tile-text" id="h-continue-title">—</span>
+          <span class="tile-label">Continue last chat</span>
+        </button>
+      </div>
+      <div id="h-recent-wrap" hidden>
+        <p class="home-section-label">Recent downloads</p>
+        <div class="home-recent" id="h-recent"></div>
+      </div>
+    </div>
 
-  //TODO(home): "continue last chat" tile + recent downloads once we track activity
+    <div class="meta"><span id="date-line"></span></div>`;
 
   const greetingEl = root.querySelector('#greeting');
   const dateEl = root.querySelector('#date-line');
@@ -52,8 +68,8 @@ export const mountHome = (root: HTMLElement): void => {
   });
 
   const refresh = (): void => {
-    void Promise.all([localModels(), getSettings(), getBackendStatus()])
-      .then(([models, s, be]) => {
+    void Promise.all([localModels(), getSettings(), getBackendStatus(), chatsList()])
+      .then(([models, s, be, chats]) => {
         const count = models.length + s.localFiles.length;
         const num = root.querySelector('#h-models');
         const active = root.querySelector('#h-active');
@@ -62,6 +78,38 @@ export const mountHome = (root: HTMLElement): void => {
         if (active) active.textContent = s.modelFile ? fileName(s.modelFile) : 'none';
         if (backend) {
           backend.textContent = be.running ? (be.ready ? 'running' : 'starting') : 'stopped';
+        }
+
+        // activity below is read-only local state: chat files and model mtimes
+        const continueGrid = root.querySelector<HTMLElement>('#h-continue-grid');
+        const continueBtn = root.querySelector<HTMLButtonElement>('#h-continue');
+        const last = chats[0];
+        if (continueGrid && continueBtn) {
+          continueGrid.hidden = !last;
+          if (last) {
+            const title = root.querySelector('#h-continue-title');
+            if (title) title.textContent = last.title;
+            continueBtn.onclick = () => openChatById(last.id);
+          }
+        }
+
+        const recentWrap = root.querySelector<HTMLElement>('#h-recent-wrap');
+        const recentEl = root.querySelector<HTMLElement>('#h-recent');
+        if (recentWrap && recentEl) {
+          const recent = [...models].sort((a, b) => b.mtime - a.mtime).slice(0, 4);
+          recentWrap.hidden = recent.length === 0;
+          recentEl.innerHTML = recent
+            .map(
+              (m) =>
+                `<button class="home-recent-row" type="button" data-go="library">` +
+                `<span class="home-recent-name">${escapeHtml(m.name)}</span>` +
+                `<span class="home-recent-day">${fmtDay(m.mtime)}</span>` +
+                `</button>`
+            )
+            .join('');
+          recentEl.querySelectorAll<HTMLButtonElement>('.home-recent-row').forEach((row) => {
+            row.addEventListener('click', () => showTab('library'));
+          });
         }
       })
       .catch((err: unknown) => console.error('Failed to load home stats:', err));

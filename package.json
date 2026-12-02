@@ -1,6 +1,6 @@
 {
   "name": "lm-superapp",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "LM SuperApp - a desktop home for language models",
   "main": "out/main.js",
   "scripts": {
@@ -19,11 +19,17 @@
     "typescript": "7.0.2"
   },
   "dependencies": {
+    "electron-updater": "^6.8.12",
     "katex": "0.16.22"
   },
   "build": {
     "appId": "com.sqersters.lmsuperapp",
     "productName": "LM SuperApp",
+    "publish": {
+      "provider": "github",
+      "owner": "bouclem",
+      "repo": "SuperSLM-App"
+    },
     "directories": {
       "output": "dist"
     },

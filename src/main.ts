@@ -39,6 +39,7 @@ import {
 } from './pybackend';
 import type { LmSettings } from './settings';
 import { ensureStorage, loadSettings, patchSettings, THEME_BG } from './settings';
+import { checkForUpdates, getUpdateState, initUpdater, installUpdate, setUpdateChannel, skipUpdate } from './updater';
 
 const HF_API = 'https://huggingface.co/api/models';
 const HF_LIMIT = '24';
@@ -163,7 +164,20 @@ const applyRuntimeSettings = (prev: LmSettings, next: LmSettings): void => {
   if (getPyStatus().running && getPyStatus().model !== next.modelFile) {
     void stopPyBackend();
   }
+  if (prev.updateChannel !== next.updateChannel) setUpdateChannel(next.updateChannel);
 };
+
+ipcMain.handle('update:check', () => checkForUpdates());
+
+ipcMain.handle('update:state', () => getUpdateState());
+
+ipcMain.handle('update:install', () => installUpdate());
+
+ipcMain.handle('update:skip', async (_event, version: unknown) => {
+  if (typeof version !== 'string' || !version || version.length >= 128) return;
+  skipUpdate(version);
+  await patchSettings({ skippedUpdate: version });
+});
 
 ipcMain.handle('settings:patch', async (_event, patch: Partial<LmSettings>) => {
   const prev = await loadSettings();
@@ -566,7 +580,13 @@ ipcMain.handle('models:delete', async (event, target: unknown) => {
 
 ipcMain.handle('models:local', async () => {
   const base = path.join(homedir(), '.lmsuperapp', 'models');
-  const out: { name: string; path: string; size: number; kind: 'gguf' | 'safetensors' }[] = [];
+  const out: {
+    name: string;
+    path: string;
+    size: number;
+    kind: 'gguf' | 'safetensors';
+    mtime: number;
+  }[] = [];
   try {
     for (const org of await readdir(base)) {
       const orgDir = path.join(base, org);
@@ -576,17 +596,22 @@ ipcMain.handle('models:local', async () => {
         if (!(await stat(dir)).isDirectory()) continue;
         const entries = await readdir(dir);
         let stSize = 0;
+        let stMtime = 0;
         for (const file of entries) {
           if (file.toLowerCase().endsWith('.gguf')) {
             const fp = path.join(dir, file);
+            const fst = await stat(fp);
             out.push({
               name: `${org}/${name} — ${file}`,
               path: fp,
-              size: (await stat(fp)).size,
-              kind: 'gguf'
+              size: fst.size,
+              kind: 'gguf',
+              mtime: fst.mtimeMs
             });
           } else if (file.endsWith('.safetensors')) {
-            stSize += (await stat(path.join(dir, file))).size;
+            const fst = await stat(path.join(dir, file));
+            stSize += fst.size;
+            stMtime = Math.max(stMtime, fst.mtimeMs);
           }
         }
         // config.json + weights is the fingerprint of a runnable safetensors model
@@ -595,7 +620,8 @@ ipcMain.handle('models:local', async () => {
             name: `${org}/${name}`,
             path: dir,
             size: stSize,
-            kind: 'safetensors'
+            kind: 'safetensors',
+            mtime: stMtime
           });
         }
       }
@@ -1031,6 +1057,7 @@ void app.whenReady().then(async () => {
   });
   confirmOnClose = boot.confirmOnClose;
   await createWindow();
+  initUpdater(boot.updateChannel, boot.skippedUpdate);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow();

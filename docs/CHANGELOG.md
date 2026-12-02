@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.3 - 2026-12-02
+
+- Home picks up activity (implements the longstanding `TODO(home)`): a "Continue last chat" tile jumps straight into your most recent conversation, and a Recent downloads row lists the newest models in your library — all read from local state only (chat files, file mtimes); nothing is tracked beyond what the app already stores, and nothing is sent anywhere
+- Real auto-update via electron-updater: the packaged app checks GitHub releases on startup and downloads updates in the background; when one is ready a banner offers "Restart now" or "Later" — and simply closing the app installs it either way. "Skip version" refuses an update entirely: it won't install on quit and the choice is remembered across restarts until a newer version appears
+- New "Updates" section in Settings > General: stable/nightly channel radio (stable by default, nightly opts into prerelease builds), live download progress, and a Check now button. Note: the stable channel finds nothing until a non-prerelease GitHub release exists
+- Nightly workflow now ships what auto-update needs to function: `latest.yml` and the blockmaps are attached to every nightly release, and nightly versions use the monotonic CI run number (`-nightly.<run>`) instead of a commit sha — shas don't sort, so semver comparison could never recognize a newer nightly as an update
+- Internal: the local model scan now reports file mtimes (drives Recent downloads)
+
 ## 0.3.2 - 2026-12-02
 
 - Safetensors models run directly — no conversion: a python backend (`src/backend/server.py`, torch + transformers) serves the same OpenAI-compatible interface llama-server does, and the app routes by model type automatically — `.gguf` file → llama.cpp, model folder → python, one engine at a time (switching types stops the other so both never hold GPU memory)

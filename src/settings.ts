@@ -28,6 +28,8 @@ export interface LmSettings {
   threads: number;
   allowRemoteCode: boolean;
   dateAwareness: boolean;
+  updateChannel: 'stable' | 'nightly';
+  skippedUpdate: string;
 }
 
 export type BackendBuild = 'cpu' | 'vulkan' | 'cuda-12.4' | 'cuda-13.4';
@@ -56,7 +58,9 @@ const DEFAULT_SETTINGS: LmSettings = {
   gpuLayers: -1,
   threads: 0,
   allowRemoteCode: false,
-  dateAwareness: true
+  dateAwareness: true,
+  updateChannel: 'stable',
+  skippedUpdate: ''
 };
 
 const THEME_VALUES: readonly ThemeName[] = ['dark', 'light', 'midnight', 'sand', 'forest'];
@@ -231,6 +235,12 @@ export async function patchSettings(
   }
   if (typeof patch.allowRemoteCode === 'boolean') next.allowRemoteCode = patch.allowRemoteCode;
   if (typeof patch.dateAwareness === 'boolean') next.dateAwareness = patch.dateAwareness;
+  if (patch.updateChannel === 'stable' || patch.updateChannel === 'nightly') {
+    next.updateChannel = patch.updateChannel;
+  }
+  if (typeof patch.skippedUpdate === 'string' && patch.skippedUpdate.length < 128) {
+    next.skippedUpdate = patch.skippedUpdate;
+  }
   await ensureStorage();
   const out = { ...next, settingsVersion: SETTINGS_VERSION };
   await writeFile(settingsPath(), JSON.stringify(out, null, 2) + '\n', 'utf8');

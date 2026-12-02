@@ -23,7 +23,7 @@ Guidelines for working on this repository.
 - `npm run build` = `tsc -p tsconfig.json` (main process) + `tsc -p tsconfig.web.json` (renderer) + esbuild bundle (`--loader:.svg=text`, IIFE, `src/renderer/app.js`).
 - Run the app with `npx electron .` (or `npm start`).
 - `npm run dist` packages a Windows installer via electron-builder (config in `package.json` → `build`, output in `dist/`).
-- `.github/workflows/nightly.yml` builds nightly GitHub prereleases (`nightly-<sha>` tag, version `0.2.0-nightly.<sha>`), skipping nights with no new commits.
+- `.github/workflows/nightly.yml` builds nightly GitHub prereleases (`nightly-<sha>` tag, version `<base>-nightly.<run-number>` — monotonic so semver update comparison works), skipping nights with no new commits. Each release must carry `latest.yml` + blockmaps or auto-update breaks; stable releases cut by hand need them too (electron-updater reads them, channel switching is `allowPrerelease` in `src/updater.ts`).
 
 ## Architecture
 
@@ -31,8 +31,8 @@ Electron app, no frontend framework — vanilla TypeScript + DOM, organized as s
 
 **Three layers, one direction:**
 
-1. **Main process** (`src/`) — `main.ts` (window + IPC handlers + downloads + `shell.openExternal`), `preload.ts` (contextBridge → `window.lmsuperapp`), `llamacpp.ts` (llama-server wrapper), `settings.ts` (persistence). The renderer never touches Node directly — everything goes through the bridge, and the main process validates/sanitizes all paths and inputs.
-2. **Renderer core** (`src/renderer/core/`) — shared building blocks, one module per concern: `dom` (helpers/escapeHtml), `format`, `select` (custom dropdown), `chats` (sidebar history), `markdown` (md + KaTeX + code-copy + links), `icons` (SVG loader), `debug`, `tabs`. Anything reused by two views lives here, never duplicated.
+1. **Main process** (`src/`) — `main.ts` (window + IPC handlers + downloads + `shell.openExternal`), `preload.ts` (contextBridge → `window.lmsuperapp`), `llamacpp.ts` (llama-server wrapper), `settings.ts` (persistence), `updater.ts` (electron-updater wiring — no-ops unpackaged). The renderer never touches Node directly — everything goes through the bridge, and the main process validates/sanitizes all paths and inputs.
+2. **Renderer core** (`src/renderer/core/`) — shared building blocks, one module per concern: `dom` (helpers/escapeHtml), `format`, `select` (custom dropdown), `chats` (sidebar history), `markdown` (md + KaTeX + code-copy + links), `icons` (SVG loader), `debug`, `tabs`, `updates` (restart-to-update banner). Anything reused by two views lives here, never duplicated.
 3. **Views** (`src/renderer/views/`) — one module per tab (`home`, `models`, `chat`, `library`, `finetune`, `settings`), each exporting a `mountX(root)` that renders into its tab and wires listeners. `app.ts` boots: mounts views, `initTabs`, `initTheme`, `fillIcons`, `initSideChats`.
 
 **Styles split the same way** — `styles/base.css` for shell/shared, one file per view (`chat.css`, `models.css`…), all loaded from `index.html`.

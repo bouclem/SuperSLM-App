@@ -25,6 +25,11 @@ const openSideChat = (id: string): void => {
   openChatImpl?.(id);
 };
 
+// lets views outside the sidebar (home's "continue last chat") jump into a chat
+export const openChatById = (id: string): void => {
+  openSideChat(id);
+};
+
 export const setChatOpener = (fn: ChatOpener): void => {
   openChatImpl = fn;
 };

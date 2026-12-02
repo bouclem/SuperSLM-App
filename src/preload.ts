@@ -62,5 +62,14 @@ contextBridge.exposeInMainWorld('lmsuperapp', {
     ipcRenderer.on('backend:progress', listener);
     return () => ipcRenderer.removeListener('backend:progress', listener);
   },
+  updateCheck: (): Promise<unknown> => ipcRenderer.invoke('update:check'),
+  updateState: (): Promise<unknown> => ipcRenderer.invoke('update:state'),
+  updateInstall: (): Promise<unknown> => ipcRenderer.invoke('update:install'),
+  updateSkip: (version: string): Promise<unknown> => ipcRenderer.invoke('update:skip', version),
+  onUpdateState: (cb: (s: unknown) => void) => {
+    const listener = (_event: unknown, payload: unknown): void => cb(payload);
+    ipcRenderer.on('update:state', listener);
+    return () => ipcRenderer.removeListener('update:state', listener);
+  },
   setZoom: (factor: number): void => webFrame.setZoomFactor(factor)
 });

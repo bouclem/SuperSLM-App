@@ -815,6 +815,47 @@ body {
   letter-spacing: -0.01em;
 }
 
+/* ---- update banner ---- */
+
+.update-banner {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 460px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sidebar);
+  box-shadow: 0 8px 30px oklch(0 0 0 / 0.35);
+  animation: msgIn 0.22s var(--ease-out-quart);
+}
+
+.update-banner-text {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.update-banner-btns {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.update-banner .action-btn {
+  margin-top: 0;
+  white-space: nowrap;
+}
+
+.update-banner .action-btn-ghost {
+  border-color: transparent;
+  color: var(--dim);
+}
+
 /* ---- scrollbars ---- */
 
 ::-webkit-scrollbar {

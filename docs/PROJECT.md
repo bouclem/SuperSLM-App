@@ -4,7 +4,8 @@ A desktop superapp for language models (LMs), built with Electron.
 
 ## Status
 
-v0.3.2 — LM SuperApp. Home dashboard (stat tiles), Models (HF sort + search, detail panel, queued GGUF downloads
+v0.3.3 — LM SuperApp. Home dashboard (stat tiles, continue-last-chat tile + recent
+downloads row — all local state), Models (HF sort + search, detail panel, queued GGUF downloads
 with pause/resume/cancel + sha256 verification to
 `~/.lmsuperapp/models/`, safetensors batch downloads, local .gguf picker), Chat (custom model select,
 chat history in `~/.lmsuperapp/chats/` with rename/delete hover actions,
@@ -17,7 +18,8 @@ sidebar gear. Five themes, text size, fullscreen, debug, devtools,
 modelFile, localFiles, confirmDownload, idleStopMinutes, backendBuild,
 streamReplies, showThinking, notifyOnReply, contextMessages,
 confirmOnClose, defaultModelSort,
-backendPort, ctxSize, gpuLayers, threads, allowRemoteCode and dateAwareness
+backendPort, ctxSize, gpuLayers, threads, allowRemoteCode, dateAwareness,
+updateChannel and skippedUpdate
 persist to `~/.lmsuperapp/settings.json`. App icon in
 `icons/` (regenerate via `node scripts/gen-icon.mjs`).
 Two inference engines, routed by model type: `.gguf` files go to
@@ -38,7 +40,10 @@ queue (one active at a time), pause/resume via HTTP Range on `.part` files,
 sha256 verification against HF blob metadata, events broadcast to all
 windows. `settings.json` carries a `settingsVersion` with a migration
 chain. The window denies navigation away from the local app and
-`window.open` popups. Renderer is modular: core/api/views.
+`window.open` popups. `src/updater.ts` wires electron-updater against the
+GitHub repo's releases (packaged builds only): background checks + download,
+restart-or-later banner, install-on-quit, per-version skip, stable/nightly
+channel via `allowPrerelease`. Renderer is modular: core/api/views.
 
 ## Stack
 
@@ -73,6 +78,9 @@ chain. The window denies navigation away from the local app and
   generation, `trust_remote_code` only behind its flag
 - `src/settings.ts` — `~/.lmsuperapp/` init, `settings.json` load/patch,
   versioned schema + migrations
+- `src/updater.ts` — electron-updater wrapper: startup check (packaged only),
+  state broadcast on `update:state`, install-on-quit unless the version was
+  skipped, no-op in dev
 - `src/preload.ts` — exposes `window.lmsuperapp` via `contextBridge`
 - `src/renderer/api.ts` — typed wrappers over `window.lmsuperapp`
 - `src/renderer/core/` — `dom.ts` (byId, escapeHtml), `tabs.ts` (router +
@@ -80,7 +88,7 @@ chain. The window denies navigation away from the local app and
   lists), `highlight.ts` (highlight.js core + curated languages for fenced
   code), `select.ts` (custom dropdown, arrow-key nav), `theme.ts` (apply +
   persist), `debug.ts` (debug flag + recent-error log emitting
-  `lmsuperapp:debug`)
+  `lmsuperapp:debug`), `updates.ts` (restart-to-update banner)
 - `src/renderer/views/` — `home.ts`, `models.ts`, `chat.ts`, `settings.ts` — each
   `mount(root)` renders markup into its tab section and wires its own events
 - `src/renderer/styles/` — `base.css` (theme vars, shell, sidebar, shared),
@@ -111,9 +119,11 @@ electron-builder (config in `package.json` → `build`) packages `out/`,
 `src/renderer/`, `src/backend/`, `docs/CHANGELOG.md` and the app icon into a
 NSIS installer. `.github/workflows/nightly.yml` runs nightly (cron + manual):
 skips when HEAD equals the last `nightly-*` tag, otherwise versions the build
-`<package.json version>-nightly.<sha>`, builds the `.exe`, generates
+`<package.json version>-nightly.<run-number>` (monotonic, so semver update
+comparison works), builds the `.exe`, generates
 `SHA256SUMS.txt`, and publishes a
-GitHub prerelease tagged `nightly-<sha>` with both files.
+GitHub prerelease tagged `nightly-<sha>` with the exe, checksums, `latest.yml`
+and blockmaps — the yml is what electron-updater reads to discover updates.
 
 ## Direction
 

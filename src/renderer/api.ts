@@ -123,4 +123,15 @@ export const onBackendProgress = (
   cb: (p: LmInstallProgress) => void
 ): (() => void) => requireApi().onBackendProgress(cb);
 
+export const updateCheck = (): Promise<LmUpdateState> => requireApi().updateCheck();
+
+export const updateState = (): Promise<LmUpdateState> => requireApi().updateState();
+
+export const updateInstall = (): Promise<void> => requireApi().updateInstall();
+
+export const updateSkip = (version: string): Promise<void> => requireApi().updateSkip(version);
+
+export const onUpdateState = (cb: (s: LmUpdateState) => void): (() => void) =>
+  requireApi().onUpdateState(cb);
+
 export const setZoom = (factor: number): void => requireApi().setZoom(factor);

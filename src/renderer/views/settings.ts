@@ -8,11 +8,14 @@ import {
   importSettings,
   installBackend,
   onBackendProgress,
+  onUpdateState,
   openDevTools,
   patchSettings,
   setFullscreen,
   startBackend,
-  stopBackend
+  stopBackend,
+  updateCheck,
+  updateState
 } from '../api';
 import { getDebugEntries, reportDebug, setDebugEnabled } from '../core/debug';
 import { byId, escapeHtml } from '../core/dom';
@@ -399,6 +402,70 @@ const initDebug = (): void => {
   renderEntries();
 };
 
+const updStatusText = (state: LmUpdateState): string => {
+  switch (state.status) {
+    case 'dev':
+      return 'Update checks only run in the packaged app, not in dev mode.';
+    case 'checking':
+      return 'Checking for updates…';
+    case 'downloading':
+      return `Downloading v${state.version ?? ''}… ${state.percent ?? 0}%`;
+    case 'downloaded':
+      return state.skipped
+        ? `v${state.version ?? ''} skipped — it will not install.`
+        : `v${state.version ?? ''} downloaded — installs on quit, or use the restart prompt.`;
+    case 'uptodate':
+      return 'Up to date';
+    case 'error':
+      return `Update check failed: ${state.error ?? 'unknown error'}`;
+    default:
+      return '—';
+  }
+};
+
+// remounting must not stack update-state listeners on detached elements
+let updateListenerOff: (() => void) | null = null;
+
+const initUpdates = (): void => {
+  const statusEl = byId('upd-status');
+  const checkBtn = byId('btn-upd-check') as HTMLButtonElement;
+
+  getSettings()
+    .then((s) => {
+      document.querySelectorAll<HTMLInputElement>('input[name="updchan"]').forEach((r) => {
+        r.checked = r.value === s.updateChannel;
+      });
+    })
+    .catch((err: unknown) => console.error('Failed to load settings:', err));
+
+  document.querySelectorAll<HTMLInputElement>('input[name="updchan"]').forEach((r) => {
+    r.addEventListener('change', () => {
+      patchSettings({ updateChannel: r.value as LmUpdateChannel }).catch((err: unknown) =>
+        console.error('Failed to save update channel:', err)
+      );
+    });
+  });
+
+  checkBtn.addEventListener('click', () => {
+    checkBtn.disabled = true;
+    updateCheck()
+      .catch((err: unknown) => {
+        statusEl.textContent = err instanceof Error ? err.message : String(err);
+        reportDebug('update.check', err);
+      })
+      .finally(() => {
+        checkBtn.disabled = false;
+      });
+  });
+
+  const render = (state: LmUpdateState): void => {
+    statusEl.textContent = updStatusText(state);
+  };
+  updateListenerOff?.();
+  updateListenerOff = onUpdateState(render);
+  updateState().then(render).catch((err: unknown) => console.error('Failed to load update state:', err));
+};
+
 let changelogLoaded = false;
 const loadChangelog = (): void => {
   if (changelogLoaded) return;
@@ -511,6 +578,24 @@ export const mountSettings = (root: HTMLElement): void => {
               <button class="action-btn" id="btn-set-import" type="button">Import…</button>
             </div>
             <p class="settings-note" id="set-io-note">Saved to ~/.lmsuperapp/settings.json</p>
+          </div>
+
+          <div class="section-group">
+            <h3 class="section-title">Updates</h3>
+            <label class="setting-row">
+              <input type="radio" name="updchan" value="stable" />
+              <span>Stable</span>
+              <small>Proper releases only</small>
+            </label>
+            <label class="setting-row">
+              <input type="radio" name="updchan" value="nightly" />
+              <span>Nightly</span>
+              <small>Automated nightly builds</small>
+            </label>
+            <div class="be-btns">
+              <button class="action-btn" id="btn-upd-check" type="button">Check now</button>
+            </div>
+            <p class="settings-note" id="upd-status">—</p>
           </div>
 
           <div class="section-group">
@@ -697,5 +782,6 @@ export const mountSettings = (root: HTMLElement): void => {
   initGeneral();
   initDebug();
   initBackend();
+  initUpdates();
   onTabOpen('settings', loadChangelog);
 };

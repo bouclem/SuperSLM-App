@@ -25,6 +25,18 @@ interface LmSettings {
   threads: number;
   allowRemoteCode: boolean;
   dateAwareness: boolean;
+  updateChannel: LmUpdateChannel;
+  skippedUpdate: string;
+}
+
+type LmUpdateChannel = 'stable' | 'nightly';
+
+interface LmUpdateState {
+  status: 'dev' | 'idle' | 'checking' | 'downloading' | 'downloaded' | 'uptodate' | 'error';
+  version?: string;
+  percent?: number;
+  error?: string;
+  skipped?: boolean;
 }
 
 interface LmSampling {
@@ -143,6 +155,7 @@ interface LmLocalModel {
   path: string;
   size: number;
   kind: 'gguf' | 'safetensors';
+  mtime: number;
 }
 
 interface LmChatMessage {
@@ -230,6 +243,11 @@ interface LmApi {
   installBackend: () => Promise<{ path: string; tag?: string }>;
   backendLatest: () => Promise<{ tag: string }>;
   onBackendProgress: (cb: (p: LmInstallProgress) => void) => () => void;
+  updateCheck: () => Promise<LmUpdateState>;
+  updateState: () => Promise<LmUpdateState>;
+  updateInstall: () => Promise<void>;
+  updateSkip: (version: string) => Promise<void>;
+  onUpdateState: (cb: (s: LmUpdateState) => void) => () => void;
   setZoom: (factor: number) => void;
 }
 

@@ -33,7 +33,9 @@ jobs:
             sha=$(git rev-parse --short HEAD)
             base=$(node -p "require('./package.json').version")
             echo "tag=nightly-$sha" >> "$GITHUB_OUTPUT"
-            echo "ver=$base-nightly.$sha" >> "$GITHUB_OUTPUT"
+            # run_number is monotonic — commit shas don't sort, so semver update
+            # comparison would miss newer nightlies (electron-updater relies on it)
+            echo "ver=$base-nightly.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Install dependencies
@@ -67,7 +69,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ steps.check.outputs.tag }}" dist/*.exe dist/SHA256SUMS.txt \
+          # latest.yml + blockmaps are what electron-updater reads to find and
+          # download updates — without them attached to the release auto-update
+          # has nothing to discover
+          gh release create "${{ steps.check.outputs.tag }}" \
+            dist/*.exe dist/SHA256SUMS.txt dist/latest.yml dist/*.blockmap \
             --title "Nightly ${{ steps.check.outputs.tag }}" \
             --notes "Automated nightly build of commit ${{ github.sha }}." \
             --prerelease

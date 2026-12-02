@@ -5,6 +5,7 @@ import { byId } from './core/dom';
 import { fillIcons } from './core/icons';
 import { initTabs } from './core/tabs';
 import { applyFontScale, applyTheme, initTheme } from './core/theme';
+import { initUpdateBanner } from './core/updates';
 import { mountChat } from './views/chat';
 import { mountExport } from './views/export';
 import { mountFinetune } from './views/finetune';
@@ -25,6 +26,7 @@ initTabs();
 initTheme();
 fillIcons(document.body);
 initSideChats();
+initUpdateBanner();
 
 getSettings()
   .then((settings) => {
