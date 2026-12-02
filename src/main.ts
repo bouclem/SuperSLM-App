@@ -21,6 +21,7 @@ import {
   abortChat,
   chatCompletion,
   getBackendStatus,
+  refreshBinaryCache,
   setIdleMinutes,
   setLaunchParams,
   startBackend,
@@ -32,6 +33,7 @@ import {
   abortPyChat,
   getPyStatus,
   pyChatCompletion,
+  refreshDeps,
   setPyIdleMinutes,
   startPyBackend,
   stopPyBackend,
@@ -715,11 +717,17 @@ const cleanSampling = (raw: unknown): SamplingParams => {
   };
 };
 
-// "23:59 the 01/12/2026" — the format the model is told dates are in
+// "23:59 on 2 December 2026" — month as a word, so the model can't misread
+// the day/month order the way it did with numeric dates (02/12/2026)
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+
 const fmtDateAware = (ts: number): string => {
   const d = new Date(ts);
   const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${pad(d.getHours())}:${pad(d.getMinutes())} the ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  return `${pad(d.getHours())}:${pad(d.getMinutes())} on ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
 };
 
 // date awareness: the model is told when the conversation started and when
@@ -767,7 +775,7 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
   } else {
     if (getBackendStatus().running) await stopBackend();
     if (!getPyStatus().running) {
-      startPyBackend(settings.modelFile, {
+      await startPyBackend(settings.modelFile, {
         ctxSize: settings.ctxSize,
         trustRemoteCode: settings.allowRemoteCode
       });
@@ -1036,8 +1044,9 @@ ipcMain.handle('backend:install', async (event) => {
     `Expand-Archive -LiteralPath ${psQuote(zipPath)} -DestinationPath ${psQuote(binDir)} -Force`
   ]);
   await rm(zipPath, { force: true });
-  const status = getBackendStatus();
   send('done');
+  refreshBinaryCache();
+  const status = getBackendStatus();
   if (!status.binary) throw new Error('Extracted, but llama-server was not found');
   return { path: status.binary, tag };
 });
@@ -1058,6 +1067,9 @@ void app.whenReady().then(async () => {
   confirmOnClose = boot.confirmOnClose;
   await createWindow();
   initUpdater(boot.updateChannel, boot.skippedUpdate);
+  // warm the python deps probe in the background — the first status read
+  // would otherwise still be pending when the user opens Settings
+  void refreshDeps();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow();

@@ -23,6 +23,7 @@ const KILL_TIMEOUT_MS = 3000;
 export interface PyBackendStatus {
   python: string | null;
   depsOk: boolean;
+  depsPending: boolean;
   missingDeps: string[];
   running: boolean;
   ready: boolean;
@@ -59,45 +60,109 @@ const serverScript = (): string => {
   return p.replace('app.asar', 'app.asar.unpacked');
 };
 
+// probing python spawns a process, so the result is memoized for the session —
+// the probe used to run on EVERY status call, and each spawnSync blocks the
+// main-process event loop (100ms+ of frozen UI per click)
+let pythonCache: string | null | undefined;
+
 export const findPython = (): string | null => {
+  if (pythonCache !== undefined) return pythonCache;
+  pythonCache = null;
   for (const exe of process.platform === 'win32' ? ['python'] : ['python3', 'python']) {
     try {
-      if (!spawnSync(exe, ['--version'], { stdio: 'ignore' }).error) return exe;
+      // one-time synchronous probe per session — presence of a binary can
+      // only be learned from spawn asynchronously, and memoizing makes the
+      // sync cost a single occurrence instead of per-status-call
+      if (!spawnSync(exe, ['--version'], { stdio: 'ignore' }).error) {
+        pythonCache = exe;
+        break;
+      }
     } catch {
       // not on PATH
     }
   }
-  return null;
+  return pythonCache;
 };
 
-// importing torch takes seconds — cache briefly, but not forever, so a user
-// who pip-installs the missing pieces is picked up without an app restart
-const DEPS_CACHE_MS = 60000;
+// importing torch takes seconds — never probe synchronously. the check runs
+// in a detached child process in the background; status reads only the cache
+const DEPS_CACHE_MS = 300000;
 let depsCache: { at: number; ok: boolean; missing: string[] } | null = null;
+let depsProbe: Promise<{ ok: boolean; missing: string[] }> | null = null;
 
-export const checkDeps = (): { ok: boolean; missing: string[] } => {
-  if (depsCache && Date.now() - depsCache.at < DEPS_CACHE_MS) {
-    return { ok: depsCache.ok, missing: depsCache.missing };
-  }
-  const python = findPython();
-  const missing: string[] = [];
-  if (python) {
-    const out = spawnSync(
-      python,
-      ['-c', 'import torch, transformers, safetensors; print("ok")'],
-      { encoding: 'utf8', timeout: 30000 }
-    );
-    if (out.error || out.status !== 0) {
-      // figure out which one is missing for a useful error message
-      for (const mod of ['torch', 'transformers', 'safetensors']) {
-        const probe = spawnSync(python, ['-c', `import ${mod}`], { timeout: 30000 });
-        if (probe.error || probe.status !== 0) missing.push(mod);
+const probeModule = (python: string, code: string): Promise<boolean> =>
+  new Promise((resolve) => {
+    let settled = false;
+    const done = (ok: boolean): void => {
+      if (!settled) {
+        settled = true;
+        resolve(ok);
       }
-      if (!missing.length) missing.push('torch/transformers/safetensors');
-    }
+    };
+    const child = spawn(python, ['-c', code], { stdio: 'ignore' });
+    const timer = setTimeout(() => {
+      child.kill();
+      done(false);
+    }, 30000);
+    timer.unref();
+    child.on('error', () => {
+      clearTimeout(timer);
+      done(false);
+    });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      done(code === 0);
+    });
+  });
+
+const probeDeps = async (): Promise<{ ok: boolean; missing: string[] }> => {
+  const python = findPython();
+  if (!python) return { ok: false, missing: [] };
+  if (await probeModule(python, 'import torch, transformers, safetensors')) {
+    return { ok: true, missing: [] };
   }
-  depsCache = { at: Date.now(), ok: python !== null && missing.length === 0, missing };
-  return { ok: depsCache.ok, missing: depsCache.missing };
+  // figure out which one is missing for a useful error message
+  const missing: string[] = [];
+  for (const mod of ['torch', 'transformers', 'safetensors']) {
+    if (!(await probeModule(python, `import ${mod}`))) missing.push(mod);
+  }
+  if (!missing.length) missing.push('torch/transformers/safetensors');
+  return { ok: false, missing };
+};
+
+// async refresh, deduped — safe to fire and forget from anywhere
+export const refreshDeps = (): Promise<{ ok: boolean; missing: string[] }> => {
+  if (!depsProbe) {
+    depsProbe = probeDeps()
+      .then((res) => {
+        depsCache = { at: Date.now(), ...res };
+        return res;
+      })
+      .finally(() => {
+        depsProbe = null;
+      });
+  }
+  return depsProbe;
+};
+
+// synchronous snapshot for status reads — stale or missing cache triggers a
+// background refresh but never blocks the caller
+export const checkDeps = (): { ok: boolean; missing: string[]; pending: boolean } => {
+  if (depsCache && Date.now() - depsCache.at < DEPS_CACHE_MS) {
+    return { ok: depsCache.ok, missing: depsCache.missing, pending: false };
+  }
+  void refreshDeps();
+  return depsCache
+    ? { ok: depsCache.ok, missing: depsCache.missing, pending: false }
+    : { ok: false, missing: [], pending: true };
+};
+
+// awaited by backend start, which needs the truth before launching
+export const ensureDeps = (): Promise<{ ok: boolean; missing: string[] }> => {
+  if (depsCache && Date.now() - depsCache.at < DEPS_CACHE_MS) {
+    return Promise.resolve({ ok: depsCache.ok, missing: depsCache.missing });
+  }
+  return refreshDeps();
 };
 
 export const getPyStatus = (): PyBackendStatus => {
@@ -105,6 +170,7 @@ export const getPyStatus = (): PyBackendStatus => {
   return {
     python: findPython(),
     depsOk: deps.ok,
+    depsPending: deps.pending,
     missingDeps: deps.missing,
     running: proc !== null,
     ready,
@@ -125,7 +191,7 @@ export const setPyIdleMinutes = (minutes: number): void => {
   }
 };
 
-export const startPyBackend = (modelPath: string, params: PyLaunchParams): PyBackendStatus => {
+export const startPyBackend = async (modelPath: string, params: PyLaunchParams): Promise<PyBackendStatus> => {
   if (proc) return getPyStatus();
   const python = findPython();
   if (!python) {
@@ -139,7 +205,7 @@ export const startPyBackend = (modelPath: string, params: PyLaunchParams): PyBac
   const script = serverScript();
   if (!existsSync(script)) throw new Error(`Backend script missing: ${script}`);
 
-  const deps = checkDeps();
+  const deps = await ensureDeps();
   if (!deps.ok) {
     lastError = `missing python packages: ${deps.missing.join(', ')} — run: pip install torch transformers safetensors`;
     throw new Error(lastError);

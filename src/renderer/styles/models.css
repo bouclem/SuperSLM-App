@@ -204,6 +204,7 @@
 
 .dl-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 8px 2px;
@@ -259,9 +260,9 @@
 
 .dl-progress {
   position: relative;
-  flex: none;
-  width: 120px;
-  height: 18px;
+  flex: 1;
+  min-width: 200px;
+  height: 26px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -281,21 +282,27 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0 10px;
   color: var(--text);
-  font-size: 10.5px;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+/* downloading rows expand: the controls wrap onto their own full-width line
+   so the bar and its label are actually readable */
 .dl-controls {
   display: flex;
-  flex: none;
+  flex: 1 1 100%;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .dl-ctl {
   margin-top: 0;
-  padding: 3px 8px;
-  font-size: 11px;
+  padding: 5px 10px;
+  font-size: 12px;
 }
 
 .dl-error {

@@ -187,9 +187,11 @@ const refreshBackendStatus = (): void => {
         s.engine === 'python' ? 'python (safetensors)' : s.engine === 'llamacpp' ? 'llama.cpp' : 'none';
       byId('py-python').textContent = s.python.python ?? 'not found on PATH';
       byId('py-deps').textContent = s.python.python
-        ? s.python.depsOk
-          ? 'torch + transformers + safetensors'
-          : `missing: ${s.python.missingDeps.join(', ') || 'unknown'}`
+        ? s.python.depsPending
+          ? 'checking…'
+          : s.python.depsOk
+            ? 'torch + transformers + safetensors'
+            : `missing: ${s.python.missingDeps.join(', ') || 'unknown'}`
         : '—';
       byId('py-running').textContent = s.python.running
         ? s.python.ready

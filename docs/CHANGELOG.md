@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.4 - 2026-12-02
+
+- Fixed the multi-second freezes when clicking buttons: backend status checks ran `spawnSync` in the main process — a python probe on *every* status call plus a torch-import deps check every time its 60s cache expired (importing torch takes seconds). While blocked, the whole app's IPC stalled no matter what you clicked. Python/binary lookups are now memoized for the session, and the deps check probes asynchronously in the background — status reads never spawn processes anymore (Settings shows "checking…" until the first probe lands)
+- Fixed the model misreading dates: date awareness injected numeric dates (`02/12/2026`) which models read as MM/DD — now written with the month as a word (`23:59 on 2 December 2026`), unambiguous in any locale
+- Download progress is actually readable: the bar was a fixed 120x18px strip with 10.5px text — downloading rows now expand to a full-width bar showing real bytes and percent (`1.2 GB / 4.1 GB — 29%`), and finished rows show the total size
+
 ## 0.3.3 - 2026-12-02
 
 - Home picks up activity (implements the longstanding `TODO(home)`): a "Continue last chat" tile jumps straight into your most recent conversation, and a Recent downloads row lists the newest models in your library — all read from local state only (chat files, file mtimes); nothing is tracked beyond what the app already stores, and nothing is sent anywhere

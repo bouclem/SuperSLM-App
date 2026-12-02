@@ -114,6 +114,7 @@ interface LmDownloadInfo {
 interface LmPyBackendStatus {
   python: string | null;
   depsOk: boolean;
+  depsPending: boolean;
   missingDeps: string[];
   running: boolean;
   ready: boolean;

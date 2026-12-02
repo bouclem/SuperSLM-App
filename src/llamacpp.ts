@@ -77,15 +77,26 @@ const searchBin = (dir: string, depth: number): string | null => {
   return null;
 };
 
+// memoized for the session — searchBin walks the fs synchronously and the
+// PATH probe spawnSyncs, both of which block the main-process event loop;
+// they used to run on every status call. invalidated after a fresh install
+let binCache: string | null | undefined;
+
 const findBinary = (): string | null => {
-  const local = searchBin(path.join(homedir(), '.lmsuperapp', 'bin'), 3);
-  if (local) return local;
+  if (binCache !== undefined) return binCache;
+  binCache = searchBin(path.join(homedir(), '.lmsuperapp', 'bin'), 3);
+  if (binCache) return binCache;
   try {
-    if (!spawnSync(BIN, ['--version'], { stdio: 'ignore' }).error) return BIN;
+    if (!spawnSync(BIN, ['--version'], { stdio: 'ignore' }).error) binCache = BIN;
   } catch {
     // not on PATH
   }
-  return null;
+  return binCache;
+};
+
+export const refreshBinaryCache = (): void => {
+  binCache = undefined;
+  versionCache = null;
 };
 
 let versionCache: { bin: string; mtime: number; version: string | null } | null = null;

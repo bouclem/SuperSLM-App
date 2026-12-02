@@ -217,19 +217,22 @@ export const mountModels = (root: HTMLElement): void => {
     resumeBtn.hidden = p.state !== 'paused';
     cancelBtn.hidden = p.state === 'verifying' || p.state === 'done';
 
+    const bytesLabel =
+      p.total > 0 ? `${fmtBytes(p.received)} / ${fmtBytes(p.total)}` : fmtBytes(p.received);
+
     if (p.state === 'done') {
       fill.style.width = '100%';
-      pct.textContent = p.verified ? 'done' : 'done (unverified)';
+      pct.textContent = p.verified ? `done — ${fmtBytes(p.received)}` : `done (unverified) — ${fmtBytes(p.received)}`;
       pauseBtn.hidden = true;
       resumeBtn.hidden = true;
     } else if (p.state === 'queued') {
       pct.textContent = 'queued';
     } else if (p.state === 'paused') {
-      pct.textContent = `paused ${Math.round(ratio * 100)}%`;
+      pct.textContent = `paused — ${bytesLabel} (${Math.round(ratio * 100)}%)`;
     } else if (p.state === 'verifying') {
       pct.textContent = 'verifying…';
     } else {
-      pct.textContent = p.total > 0 ? `${Math.round(ratio * 100)}%` : fmtBytes(p.received);
+      pct.textContent = p.total > 0 ? `${bytesLabel} — ${Math.round(ratio * 100)}%` : bytesLabel;
     }
   };
 
