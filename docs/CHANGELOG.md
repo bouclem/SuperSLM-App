@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.2 - 2026-12-02
+
+- Safetensors models run directly — no conversion: a python backend (`src/backend/server.py`, torch + transformers) serves the same OpenAI-compatible interface llama-server does, and the app routes by model type automatically — `.gguf` file → llama.cpp, model folder → python, one engine at a time (switching types stops the other so both never hold GPU memory)
+- Models without GGUFs are downloadable now: the model detail shows a "Safetensors" section with a single batch download (weights + config + tokenizer + custom `.py` modeling files, sizes summed, already-verified files skipped on retry) going through the same queue/pause/cancel/sha256 machinery as GGUFs
+- Library detects safetensors model folders alongside GGUFs with backend-type badges (gguf/safetensors), and "Add model folder…" adds safetensors models already on disk elsewhere — validated as real model folders, never copied
+- New setting "Trust remote code" (default **off**) gates `trust_remote_code` for repos shipping custom python modeling code — the detail page warns when a model needs it, and toggling it restarts a running python backend
+- Date awareness: the model is told when the conversation started and when your latest user message was sent ("23:59 the 01/12/2026" format), injected into the system context — user messages only, controlled by the new "Date awareness" setting (default **on**)
+- Settings &gt; Backend shows both engines: llama.cpp as before plus python backend status (python found on PATH, torch/transformers/safetensors dependency check, running model, load errors)
+- Internal: the chat client (SSE streaming, think-tag splitting, usage stats) is now a shared module driving both backends instead of llama.cpp-only code
+- Delete works for safetensors folders too — only folders that really look like models (config.json + weights) inside the models dir are deletable
+
 ## 0.3.1 - 2026-12-01
 
 - Ctrl+Up in the chat input opens the inline editor on your last message (implements the longstanding TODO) — only fires on an empty input so a half-typed draft is never discarded

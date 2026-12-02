@@ -1,6 +1,7 @@
 import {
   cancelDownload,
   downloadModel,
+  downloadRepo,
   getModelDetail,
   getSettings,
   listDownloads,
@@ -247,12 +248,83 @@ export const mountModels = (root: HTMLElement): void => {
             `[data-file="${CSS.escape(info.file)}"][data-repo="${CSS.escape(info.repo)}"]`
           );
           if (row) applyDlState(row, info);
+          if (stBatchFiles.has(info.file) && info.repo === currentDetailId) {
+            stStates.set(info.id, info);
+          }
         }
+        updateStBatchUI();
       })
       .catch((err: unknown) => reportDebug('models.downloadList', err));
   };
 
   let currentDetailId = '';
+
+  // a safetensors model is a batch of files tracked as one row: stBatchFiles
+  // is the file set of the open detail, stStates the latest info per file
+  let stBatchFiles = new Set<string>();
+  const stStates = new Map<string, LmDownloadInfo>();
+
+  // keyed by download id (repo:file) — bare filenames like config.json
+  // collide across repos
+  const stKey = (file: string): string => `${currentDetailId}:${file}`;
+
+  const updateStBatchUI = (): void => {
+    const row = detail.querySelector('.dl-st-row');
+    if (!row || !stBatchFiles.size) return;
+    const infos = [...stBatchFiles].map((f) => stStates.get(stKey(f)));
+    const started = infos.filter((i): i is LmDownloadInfo => !!i);
+    if (!started.length) return; // nothing enqueued yet — keep the button
+
+    const done = started.filter((i) => i.state === 'done').length;
+    const failed = started.find((i) => i.state === 'failed');
+    const active = started.find((i) => i.state === 'downloading' || i.state === 'verifying');
+    const total = stBatchFiles.size;
+
+    if (done === total) {
+      row.innerHTML = `
+        <span class="dl-name">${escapeHtml(currentDetailId)}</span>
+        <span class="dl-done">In library</span>`;
+      return;
+    }
+
+    const ratio = ((done + (active && active.total > 0 ? active.received / active.total : 0)) / total) * 100;
+    const label = escapeHtml(
+      failed
+        ? `failed — ${failed.error ? failed.error.replace(/^Error: /, '').slice(0, 80) : 'download error'}`
+        : active
+          ? `${done + 1}/${total} files — ${active.file}`
+          : `${done}/${total} files — queued`
+    );
+    row.innerHTML = `
+      <span class="dl-name" title="${escapeHtml(currentDetailId)}">${escapeHtml(currentDetailId)}</span>
+      <span class="dl-controls">
+        <div class="dl-progress"><div class="dl-fill" style="width:${Math.round(ratio)}%"></div><span class="dl-pct">${label}</span></div>
+        ${failed ? '<button class="action-btn dl-st-retry" type="button">Retry missing</button>' : ''}
+        <button class="action-btn dl-st-cancel" type="button">Cancel</button>
+      </span>`;
+
+    row.querySelector('.dl-st-cancel')?.addEventListener('click', () => {
+      for (const file of stBatchFiles) {
+        const info = stStates.get(stKey(file));
+        if (info && info.state !== 'done') {
+          cancelDownload(info.id).catch((err: unknown) => reportDebug('models.stCancel', err));
+        }
+      }
+    });
+    row.querySelector('.dl-st-retry')?.addEventListener('click', () => {
+      startStBatch();
+    });
+  };
+
+  const startStBatch = (): void => {
+    if (!currentDetailId || !stBatchFiles.size) return;
+    downloadRepo(currentDetailId, [...stBatchFiles])
+      .then((res) => {
+        if ('cancelled' in res && res.cancelled) return;
+        restoreDlStates();
+      })
+      .catch((err: unknown) => reportDebug('models.downloadRepo', err));
+  };
 
   const wireDownload = (
     btn: HTMLButtonElement,
@@ -316,6 +388,25 @@ export const mountModels = (root: HTMLElement): void => {
             </li>`;
           }).join('')}
         </ul>` : ''}
+      ${d.safetensors ? `
+        <h3 class="section-title">Safetensors <small>python backend — runs directly, no conversion</small></h3>
+        <ul class="dl-list">
+          <li class="dl-row dl-st-row">
+            <span class="dl-quant">ST</span>
+            <span class="dl-name" title="${escapeHtml(d.id)}">${escapeHtml(d.id)} — ${d.safetensors.files.length} files</span>
+            <span class="dl-size">${fmtBytes(d.safetensors.totalSize)}</span>
+            ${
+              downloaded.has(d.id)
+                ? '<span class="dl-done">In library</span>'
+                : '<button class="action-btn dl-st-btn" type="button">Download (safetensors)</button>'
+            }
+          </li>
+        </ul>
+        ${
+          d.safetensors.needsRemoteCode
+            ? '<p class="detail-more">This model ships custom python modeling code — it only runs if you enable "Trust remote code" in Settings &gt; Backend.</p>'
+            : ''
+        }` : ''}
       <h3 class="section-title">Description</h3>
       <div class="changelog detail-desc">${d.readme ? renderMarkdown(cleanReadme(d.readme)) : '<p>No description available.</p>'}</div>
       ${d.readmeTruncated ? '<p class="detail-more">Showing the beginning of the model card — full text on huggingface.co.</p>' : ''}`;
@@ -332,8 +423,13 @@ export const mountModels = (root: HTMLElement): void => {
       }, 1200);
     });
     currentDetailId = d.id;
+    stBatchFiles = new Set((d.safetensors?.files ?? []).map((f) => f.name));
     detail.querySelectorAll<HTMLButtonElement>('.dl-btn').forEach((btn) => {
       wireDownload(btn, d.id, btn.dataset.repo ?? d.id, btn.dataset.dl ?? '');
+    });
+    detail.querySelector<HTMLButtonElement>('.dl-st-btn')?.addEventListener('click', (e) => {
+      (e.target as HTMLButtonElement).disabled = true;
+      startStBatch();
     });
     restoreDlStates();
     renderMath(detail);
@@ -371,6 +467,10 @@ export const mountModels = (root: HTMLElement): void => {
   };
 
   onModelProgress((p) => {
+    if (stBatchFiles.has(p.file) && p.repo === currentDetailId) {
+      stStates.set(p.id, p);
+      updateStBatchUI();
+    }
     if (!detailOpen) return;
     const row = detail.querySelector(
       `[data-file="${CSS.escape(p.file)}"][data-repo="${CSS.escape(p.repo)}"]`

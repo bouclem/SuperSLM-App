@@ -4,5 +4,7 @@ out/
 *.log
 src/renderer/app.js
 src/renderer/app.js.map
+__pycache__/
+*.pyc
 .DS_Store
 Thumbs.db

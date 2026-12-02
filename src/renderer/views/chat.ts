@@ -70,7 +70,8 @@ const toUIMsg = (m: LmStoredMessage): UIMsg => {
 
 const toFlat = (m: UIMsg): LmChatMessage => ({
   role: m.role,
-  content: m.versions[m.vi]
+  content: m.versions[m.vi],
+  ts: m.ts
 });
 
 const toStored = (m: UIMsg): LmStoredMessage => ({
@@ -510,8 +511,12 @@ export const mountChat = (root: HTMLElement): void => {
         modelSel.setOptions([
           ...s.localFiles
             .filter((p) => !list.some((m) => m.path === p))
-            .map((p) => ({ value: p, label: fileName(p), hint: 'file' })),
-          ...list.map((m) => ({ value: m.path, label: m.name }))
+            .map((p) => ({
+              value: p,
+              label: fileName(p),
+              hint: p.toLowerCase().endsWith('.gguf') ? 'gguf' : 'safetensors'
+            })),
+          ...list.map((m) => ({ value: m.path, label: m.name, hint: m.kind }))
         ]);
         modelSel.setValue(s.modelFile);
       })

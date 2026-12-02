@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -28,6 +28,15 @@ import {
   waitReady
 } from './llamacpp';
 import type { ChatChunk, ChatMessage, SamplingParams } from './llamacpp';
+import {
+  abortPyChat,
+  getPyStatus,
+  pyChatCompletion,
+  setPyIdleMinutes,
+  startPyBackend,
+  stopPyBackend,
+  waitPyReady
+} from './pybackend';
 import type { LmSettings } from './settings';
 import { ensureStorage, loadSettings, patchSettings, THEME_BG } from './settings';
 
@@ -120,9 +129,12 @@ ipcMain.handle('app:changelog', () =>
 ipcMain.handle('settings:get', () => loadSettings());
 
 // push changed settings into the running app (idle timer, close-confirm,
-// llama-server launch params — stops the backend when its config moved)
+// backend launch params — stops the backend when its config moved)
 const applyRuntimeSettings = (prev: LmSettings, next: LmSettings): void => {
-  if (prev.idleStopMinutes !== next.idleStopMinutes) setIdleMinutes(next.idleStopMinutes);
+  if (prev.idleStopMinutes !== next.idleStopMinutes) {
+    setIdleMinutes(next.idleStopMinutes);
+    setPyIdleMinutes(next.idleStopMinutes);
+  }
   confirmOnClose = next.confirmOnClose;
   const launchChanged =
     next.backendPort !== prev.backendPort ||
@@ -137,9 +149,19 @@ const applyRuntimeSettings = (prev: LmSettings, next: LmSettings): void => {
       threads: next.threads
     });
     if (getBackendStatus().running) void stopBackend();
+    // the python backend shares the context-size setting
+    if (next.ctxSize !== prev.ctxSize && getPyStatus().running) void stopPyBackend();
+  }
+  // trust_remote_code is a load-time decision — a running python backend
+  // keeps the old value until restarted
+  if (next.allowRemoteCode !== prev.allowRemoteCode && getPyStatus().running) {
+    void stopPyBackend();
   }
   if (getBackendStatus().running && getBackendStatus().model !== next.modelFile) {
     void stopBackend();
+  }
+  if (getPyStatus().running && getPyStatus().model !== next.modelFile) {
+    void stopPyBackend();
   }
 };
 
@@ -288,6 +310,63 @@ ipcMain.handle('models:detail', async (_event, id: unknown) => {
     })
   );
 
+  // safetensors repos need their config + tokenizer + any custom modeling
+  // code alongside the weights — everything lives at the repo root
+  const ST_EXACT = new Set([
+    'config.json',
+    'generation_config.json',
+    'tokenizer_config.json',
+    'tokenizer.json',
+    'special_tokens_map.json',
+    'added_tokens.json',
+    'vocab.json',
+    'merges.txt',
+    'tokenizer.model',
+    'chat_template.jinja',
+    'model.safetensors.index.json'
+  ]);
+  const rootFiles = (m.siblings ?? [])
+    .map((s) => s.rfilename)
+    .filter((f) => !f.includes('/'));
+  const stFiles = rootFiles.filter(
+    (f) => f.endsWith('.safetensors') || f.endsWith('.py') || ST_EXACT.has(f)
+  );
+  let safetensors: {
+    files: { name: string; size: number | null }[];
+    totalSize: number | null;
+    needsRemoteCode: boolean;
+  } | null = null;
+  if (rootFiles.some((f) => f.endsWith('.safetensors'))) {
+    // ?blobs=true carries per-file sizes in one request — cheaper than a
+    // HEAD per file for what can be a dozen small files
+    const sizes = new Map<string, number>();
+    try {
+      const blobbed = (await hfJson(`${HF_API}/${id}?blobs=true`)) as HfModel & {
+        siblings?: { rfilename: string; size?: number }[];
+      };
+      for (const s of blobbed.siblings ?? []) {
+        if (typeof s.size === 'number') sizes.set(s.rfilename, s.size);
+      }
+    } catch {
+      // sizes are a nicety — the download works without them
+    }
+    // small config/tokenizer files first so a partial download is cheap to redo
+    const ordered = [...stFiles].sort((a, b) =>
+      a.endsWith('.safetensors') === b.endsWith('.safetensors')
+        ? a.localeCompare(b)
+        : a.endsWith('.safetensors')
+          ? 1
+          : -1
+    );
+    const stWithSizes = ordered.map((name) => ({ name, size: sizes.get(name) ?? null }));
+    const total = stWithSizes.reduce((sum, f) => sum + (f.size ?? 0), 0);
+    safetensors = {
+      files: stWithSizes,
+      totalSize: total > 0 ? total : null,
+      needsRemoteCode: stFiles.some((f) => f.endsWith('.py'))
+    };
+  }
+
   return {
     id: m.id,
     author: m.author ?? id.split('/')[0],
@@ -299,7 +378,8 @@ ipcMain.handle('models:detail', async (_event, id: unknown) => {
     tags: (m.tags ?? []).slice(0, 8),
     readme,
     readmeTruncated,
-    files
+    files,
+    safetensors
   };
 });
 
@@ -347,6 +427,60 @@ ipcMain.handle('models:download', async (event, modelId: unknown, repo: unknown,
   return enqueueDownload(modelId, repo, file);
 });
 
+// safetensors models are multi-file — one confirm dialog, then the whole
+// file set goes through the same queue/pause/resume/sha256 machinery
+const validRepoFile = (f: unknown): f is string =>
+  typeof f === 'string' &&
+  f.length > 0 &&
+  f.length < 512 &&
+  !f.includes('..') &&
+  !f.includes('/') &&
+  !f.includes('\\');
+
+ipcMain.handle('models:downloadRepo', async (event, modelId: unknown, files: unknown) => {
+  if (
+    typeof modelId !== 'string' ||
+    !modelId.includes('/') ||
+    modelId.includes('..') ||
+    !Array.isArray(files) ||
+    !files.length ||
+    files.length > 100 ||
+    !files.every(validRepoFile)
+  ) {
+    throw new Error('Bad download request');
+  }
+
+  const settings = await loadSettings();
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (settings.confirmDownload && win) {
+    const weights = files.filter((f) => f.endsWith('.safetensors')).length;
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      buttons: ['Cancel', 'Download'],
+      defaultId: 1,
+      cancelId: 0,
+      title: 'Download model',
+      message: `Download ${files.length} files?`,
+      detail: `${modelId} → ~/.lmsuperapp/models/${modelId}/ (${weights} weight file${weights === 1 ? '' : 's'} + config/tokenizer)`
+    });
+    if (response !== 1) return { cancelled: true };
+  }
+
+  // files already at their destination completed + verified once — skip
+  // them so a batch retry after a failure only fetches what's missing
+  const destDir = path.join(homedir(), '.lmsuperapp', 'models', modelId);
+  let skipped = 0;
+  const out = [];
+  for (const file of files) {
+    if (existsSync(path.join(destDir, path.basename(file)))) {
+      skipped += 1;
+      continue;
+    }
+    out.push(await enqueueDownload(modelId, modelId, file));
+  }
+  return { queued: out.length, skipped };
+});
+
 ipcMain.handle('models:downloadPause', (_e, id: unknown) => {
   if (!validDownloadId(id)) throw new Error('Bad download id');
   return pauseDownload(id);
@@ -372,13 +506,26 @@ ipcMain.handle('app:openExternal', (_e, url: unknown) => {
 });
 
 ipcMain.handle('models:delete', async (event, target: unknown) => {
-  if (typeof target !== 'string' || !target.toLowerCase().endsWith('.gguf')) {
-    throw new Error('Bad delete request');
-  }
+  if (typeof target !== 'string' || !target) throw new Error('Bad delete request');
   const base = path.join(homedir(), '.lmsuperapp', 'models');
   const resolved = path.resolve(target);
   if (resolved !== base && !resolved.startsWith(base + path.sep)) {
     throw new Error('Path outside the models dir');
+  }
+  const isGguf = resolved.toLowerCase().endsWith('.gguf');
+  // a directory is only deletable if it really is a safetensors model —
+  // config.json + weights is the fingerprint, anything else is refused
+  let isStDir = false;
+  if (!isGguf) {
+    try {
+      const entries = await readdir(resolved);
+      isStDir =
+        entries.includes('config.json') &&
+        entries.some((f) => f.endsWith('.safetensors'));
+    } catch {
+      isStDir = false;
+    }
+    if (!isStDir) throw new Error('Bad delete request');
   }
 
   const win = BrowserWindow.fromWebContents(event.sender);
@@ -390,7 +537,9 @@ ipcMain.handle('models:delete', async (event, target: unknown) => {
       cancelId: 0,
       title: 'Delete model',
       message: `Delete ${path.basename(resolved)}?`,
-      detail: 'The file is removed from disk permanently.'
+      detail: isGguf
+        ? 'The file is removed from disk permanently.'
+        : 'The whole model folder is removed from disk permanently.'
     });
     if (response !== 1) return { cancelled: true };
   }
@@ -399,10 +548,11 @@ ipcMain.handle('models:delete', async (event, target: unknown) => {
   const settings = await loadSettings();
   if (settings.modelFile === resolved) {
     if (getBackendStatus().running) await stopBackend();
+    if (getPyStatus().running) await stopPyBackend();
     await patchSettings({ modelFile: '' });
   }
 
-  await rm(resolved, { force: true });
+  await rm(resolved, { force: true, recursive: isStDir });
   // prune the org/model dirs if they are now empty
   for (let dir = path.dirname(resolved); dir.startsWith(base + path.sep); dir = path.dirname(dir)) {
     try {
@@ -416,7 +566,7 @@ ipcMain.handle('models:delete', async (event, target: unknown) => {
 
 ipcMain.handle('models:local', async () => {
   const base = path.join(homedir(), '.lmsuperapp', 'models');
-  const out: { name: string; path: string; size: number }[] = [];
+  const out: { name: string; path: string; size: number; kind: 'gguf' | 'safetensors' }[] = [];
   try {
     for (const org of await readdir(base)) {
       const orgDir = path.join(base, org);
@@ -424,15 +574,29 @@ ipcMain.handle('models:local', async () => {
       for (const name of await readdir(orgDir)) {
         const dir = path.join(orgDir, name);
         if (!(await stat(dir)).isDirectory()) continue;
-        for (const file of await readdir(dir)) {
+        const entries = await readdir(dir);
+        let stSize = 0;
+        for (const file of entries) {
           if (file.toLowerCase().endsWith('.gguf')) {
             const fp = path.join(dir, file);
             out.push({
               name: `${org}/${name} — ${file}`,
               path: fp,
-              size: (await stat(fp)).size
+              size: (await stat(fp)).size,
+              kind: 'gguf'
             });
+          } else if (file.endsWith('.safetensors')) {
+            stSize += (await stat(path.join(dir, file))).size;
           }
+        }
+        // config.json + weights is the fingerprint of a runnable safetensors model
+        if (stSize > 0 && entries.includes('config.json')) {
+          out.push({
+            name: `${org}/${name}`,
+            path: dir,
+            size: stSize,
+            kind: 'safetensors'
+          });
         }
       }
     }
@@ -442,14 +606,75 @@ ipcMain.handle('models:local', async () => {
   return out;
 });
 
-//TODO(backend): safetensors support (0.3.2) — python backend in src/backend
-//serving OpenAI-compatible endpoints, multi-backend routing by model type,
-//trust_remote_code gated behind a setting
-ipcMain.handle('backend:status', () => getBackendStatus());
-ipcMain.handle('backend:start', (_event, modelPath: unknown) =>
-  startBackend(typeof modelPath === 'string' ? modelPath : '')
-);
-ipcMain.handle('backend:stop', () => stopBackend());
+ipcMain.handle('dialog:pickModelDir', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return null;
+  const res = await dialog.showOpenDialog(win, {
+    title: 'Choose a safetensors model folder',
+    properties: ['openDirectory']
+  });
+  if (res.canceled || !res.filePaths.length) return null;
+  const dir = res.filePaths[0];
+  // the folder must look like a runnable model, not just any directory
+  try {
+    const entries = await readdir(dir);
+    if (!entries.includes('config.json') || !entries.some((f) => f.endsWith('.safetensors'))) {
+      throw new Error('Not a safetensors model folder — needs config.json and .safetensors weights');
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('Not a safetensors')) throw err;
+    throw new Error('Could not read that folder');
+  }
+  const settings = await loadSettings();
+  const localFiles = [...new Set([...settings.localFiles, dir])];
+  await patchSettings({
+    localFiles,
+    modelFile: settings.modelFile || dir
+  });
+  return [dir];
+});
+
+// the model type picks the engine: .gguf files go to llama.cpp, model
+// folders (safetensors) go to the python backend — one at a time, switching
+// types stops the other
+const engineFor = (modelFile: string): 'gguf' | 'safetensors' =>
+  modelFile.toLowerCase().endsWith('.gguf') ? 'gguf' : 'safetensors';
+
+const activeEngine = (): 'llamacpp' | 'python' | null => {
+  if (getPyStatus().running) return 'python';
+  if (getBackendStatus().running) return 'llamacpp';
+  return null;
+};
+
+const stopAllBackends = async (): Promise<void> => {
+  if (getBackendStatus().running) await stopBackend();
+  if (getPyStatus().running) await stopPyBackend();
+};
+
+ipcMain.handle('backend:status', () => ({
+  ...getBackendStatus(),
+  engine: activeEngine(),
+  python: getPyStatus()
+}));
+
+ipcMain.handle('backend:start', async (_event, modelPath: unknown) => {
+  const target = typeof modelPath === 'string' ? modelPath : '';
+  if (engineFor(target) === 'gguf') {
+    if (getPyStatus().running) await stopPyBackend();
+    return startBackend(target);
+  }
+  if (getBackendStatus().running) await stopBackend();
+  const settings = await loadSettings();
+  return startPyBackend(target, {
+    ctxSize: settings.ctxSize,
+    trustRemoteCode: settings.allowRemoteCode
+  });
+});
+
+ipcMain.handle('backend:stop', async () => {
+  await stopAllBackends();
+  return getBackendStatus();
+});
 
 const cleanSampling = (raw: unknown): SamplingParams => {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -464,16 +689,67 @@ const cleanSampling = (raw: unknown): SamplingParams => {
   };
 };
 
+// "23:59 the 01/12/2026" — the format the model is told dates are in
+const fmtDateAware = (ts: number): string => {
+  const d = new Date(ts);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())} the ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+};
+
+// date awareness: the model is told when the conversation started and when
+// the latest user message was sent — user messages only, and only their ts
+const dateAwarenessLine = (msgs: { role: string; ts?: number }[]): string => {
+  const userTs = msgs
+    .filter((m) => m.role === 'user' && typeof m.ts === 'number')
+    .map((m) => m.ts) as number[];
+  if (!userTs.length) return '';
+  const started = fmtDateAware(userTs[0]);
+  const latest = fmtDateAware(userTs[userTs.length - 1]);
+  return `[Date info: this conversation started at ${started}. The user's latest message was sent at ${latest}.]`;
+};
+
 ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown, sampling: unknown) => {
   if (!Array.isArray(messages)) throw new Error('Bad messages');
   const settings = await loadSettings();
-  const msgs = cleanMsgs(messages)
-    .slice(-settings.contextMessages)
-    .map(({ role, content }) => ({ role, content }));
+  const full = cleanMsgs(messages);
+  const cleaned = full.slice(-settings.contextMessages);
+  const msgs = cleaned.map(({ role, content }) => ({ role, content }));
   if (!msgs.length) throw new Error('Empty conversation');
   if (!settings.modelFile) throw new Error('NO_MODEL: pick a model first');
-  if (!getBackendStatus().running) startBackend(settings.modelFile);
-  await waitReady();
+
+  const samplingClean = cleanSampling(sampling);
+  if (settings.dateAwareness) {
+    // conversation start is the first user message ever, not the first one
+    // left after context trimming
+    const line = dateAwarenessLine(full);
+    if (line) {
+      samplingClean.systemPrompt = samplingClean.systemPrompt
+        ? `${line}\n\n${samplingClean.systemPrompt}`
+        : line;
+    }
+  }
+
+  // route by model type — starting one engine stops the other so both
+  // never hold GPU memory at once
+  const engine = engineFor(settings.modelFile);
+  let completion: typeof chatCompletion;
+  if (engine === 'gguf') {
+    if (getPyStatus().running) await stopPyBackend();
+    if (!getBackendStatus().running) startBackend(settings.modelFile);
+    await waitReady();
+    completion = chatCompletion;
+  } else {
+    if (getBackendStatus().running) await stopBackend();
+    if (!getPyStatus().running) {
+      startPyBackend(settings.modelFile, {
+        ctxSize: settings.ctxSize,
+        trustRemoteCode: settings.allowRemoteCode
+      });
+    }
+    await waitPyReady();
+    completion = pyChatCompletion;
+  }
+
   const sender = event.sender;
   const onChunk =
     stream === true
@@ -484,10 +760,10 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
   chatInFlight += 1;
   try {
     const t0 = Date.now();
-    const { content, thinking, tokens, stopped } = await chatCompletion(
+    const { content, thinking, tokens, stopped } = await completion(
       msgs,
       onChunk,
-      cleanSampling(sampling)
+      samplingClean
     );
     const secs = (Date.now() - t0) / 1000;
     const approx = tokens === undefined;
@@ -499,7 +775,10 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
   }
 });
 
-ipcMain.handle('backend:chatStop', () => abortChat());
+ipcMain.handle('backend:chatStop', () => {
+  abortChat();
+  abortPyChat();
+});
 
 const CHATS_DIR = (): string => path.join(homedir(), '.lmsuperapp', 'chats');
 
@@ -743,6 +1022,7 @@ void app.whenReady().then(async () => {
   await ensureStorage();
   const boot = await loadSettings();
   setIdleMinutes(boot.idleStopMinutes);
+  setPyIdleMinutes(boot.idleStopMinutes);
   setLaunchParams({
     port: boot.backendPort,
     ctxSize: boot.ctxSize,
@@ -761,11 +1041,11 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-// give llama-server a chance to shut down cleanly before the process exits
+// give the backends a chance to shut down cleanly before the process exits
 let quitting = false;
 app.on('before-quit', (e) => {
-  if (quitting || !getBackendStatus().running) return;
+  if (quitting || (!getBackendStatus().running && !getPyStatus().running)) return;
   quitting = true;
   e.preventDefault();
-  void stopBackend().finally(() => app.quit());
+  void stopAllBackends().finally(() => app.quit());
 });

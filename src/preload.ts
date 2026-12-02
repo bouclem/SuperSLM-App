@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld('lmsuperapp', {
   getModelDetail: (id: string): Promise<unknown> => ipcRenderer.invoke('models:detail', id),
   downloadModel: (id: string, repo: string, file: string): Promise<unknown> =>
     ipcRenderer.invoke('models:download', id, repo, file),
+  downloadRepo: (id: string, files: string[]): Promise<unknown> =>
+    ipcRenderer.invoke('models:downloadRepo', id, files),
+  pickModelDir: (): Promise<unknown> => ipcRenderer.invoke('dialog:pickModelDir'),
   pauseDownload: (id: string): Promise<unknown> =>
     ipcRenderer.invoke('models:downloadPause', id),
   resumeDownload: (id: string): Promise<unknown> =>

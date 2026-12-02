@@ -1,4 +1,4 @@
-import { deleteModel, getSettings, localModels, patchSettings, pickGguf } from '../api';
+import { deleteModel, getSettings, localModels, patchSettings, pickGguf, pickModelDir } from '../api';
 import { byId, escapeHtml } from '../core/dom';
 import { fileName, fmtBytes } from '../core/format';
 import { icon } from '../core/icons';
@@ -16,6 +16,7 @@ export const mountLibrary = (root: HTMLElement): void => {
         </div>
         <div class="models-tools">
           <button class="action-btn" id="btn-add-gguf" type="button">${ICON_FILE}<span>Add .gguf…</span></button>
+          <button class="action-btn" id="btn-add-dir" type="button">${ICON_FILE}<span>Add model folder…</span></button>
         </div>
       </header>
       <div class="library-list" id="library-list"></div>
@@ -30,7 +31,8 @@ export const mountLibrary = (root: HTMLElement): void => {
           name: fileName(p),
           path: p,
           size: 0,
-          local: true
+          local: true,
+          kind: (p.toLowerCase().endsWith('.gguf') ? 'gguf' : 'safetensors') as 'gguf' | 'safetensors'
         }));
         const downloaded = models.map((m) => ({ ...m, local: false }));
         const items = [...picked, ...downloaded];
@@ -40,12 +42,14 @@ export const mountLibrary = (root: HTMLElement): void => {
           path: string;
           size: number;
           local: boolean;
+          kind: 'gguf' | 'safetensors';
         }): string => {
           const active = m.path === s.modelFile;
           return `
             <li class="lib-row${active ? ' is-active' : ''}">
               <span class="lib-name" title="${escapeHtml(m.path)}">
-                ${escapeHtml(m.name)}${m.local ? ' <span class="lib-tag">file</span>' : ''}
+                ${escapeHtml(m.name)}${m.local ? ' <span class="lib-tag">local</span>' : ''}
+                <span class="lib-tag lib-kind">${m.kind === 'gguf' ? 'gguf' : 'safetensors'}</span>
               </span>
               <span class="lib-size">${m.size ? fmtBytes(m.size) : '—'}</span>
               ${
@@ -72,7 +76,6 @@ export const mountLibrary = (root: HTMLElement): void => {
           <p class="debug-none">Nothing here yet.</p>`;
 
         //TODO(library): list finetuned adapters + generated images/videos once those features exist
-        //TODO(library): backend-type badge (gguf vs safetensors) once safetensors land in 0.3.2
 
         list.querySelectorAll<HTMLButtonElement>('.lib-use').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -121,6 +124,14 @@ export const mountLibrary = (root: HTMLElement): void => {
         if (paths?.length) render();
       })
       .catch((err: unknown) => console.error('Failed to pick files:', err));
+  });
+
+  byId('btn-add-dir').addEventListener('click', () => {
+    pickModelDir()
+      .then((paths) => {
+        if (paths?.length) render();
+      })
+      .catch((err: unknown) => console.error('Failed to pick model folder:', err));
   });
 
   render();

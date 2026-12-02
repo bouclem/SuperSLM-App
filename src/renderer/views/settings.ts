@@ -76,6 +76,7 @@ const initGeneral = (): void => {
   const notifyBox = byId('opt-notify') as HTMLInputElement;
   const contextBox = byId('opt-context') as HTMLInputElement;
   const confirmCloseBox = byId('opt-confirm-close') as HTMLInputElement;
+  const dateAwareBox = byId('opt-dateaware') as HTMLInputElement;
   getSettings()
     .then((s) => {
       fsBox.checked = s.fullscreen;
@@ -85,6 +86,7 @@ const initGeneral = (): void => {
       notifyBox.checked = s.notifyOnReply;
       contextBox.value = String(s.contextMessages);
       confirmCloseBox.checked = s.confirmOnClose;
+      dateAwareBox.checked = s.dateAwareness;
       document.querySelectorAll<HTMLInputElement>('input[name="defsort"]').forEach((r) => {
         r.checked = r.value === s.defaultModelSort;
       });
@@ -102,6 +104,7 @@ const initGeneral = (): void => {
   patchBool(thinkBox, 'showThinking');
   patchBool(notifyBox, 'notifyOnReply');
   patchBool(confirmCloseBox, 'confirmOnClose');
+  patchBool(dateAwareBox, 'dateAwareness');
 
   contextBox.addEventListener('change', () => {
     const n = Math.round(Number(contextBox.value));
@@ -177,6 +180,21 @@ const refreshBackendStatus = (): void => {
       byId('be-model').textContent = s.model ? fileName(s.model) : '—';
       byId('be-port').textContent = String(s.port);
       byId('be-error').textContent = s.lastError ?? '';
+      byId('be-engine').textContent =
+        s.engine === 'python' ? 'python (safetensors)' : s.engine === 'llamacpp' ? 'llama.cpp' : 'none';
+      byId('py-python').textContent = s.python.python ?? 'not found on PATH';
+      byId('py-deps').textContent = s.python.python
+        ? s.python.depsOk
+          ? 'torch + transformers + safetensors'
+          : `missing: ${s.python.missingDeps.join(', ') || 'unknown'}`
+        : '—';
+      byId('py-running').textContent = s.python.running
+        ? s.python.ready
+          ? 'yes (ready)'
+          : 'starting…'
+        : 'no';
+      byId('py-model').textContent = s.python.model ? fileName(s.python.model) : '—';
+      byId('py-error').textContent = s.python.lastError ?? '';
 
       const installBtn = byId('btn-be-install') as HTMLButtonElement;
       const update = Boolean(
@@ -287,6 +305,13 @@ const initBackend = (): void => {
   patchInt(byId('opt-ngl') as HTMLInputElement, 'gpuLayers', -1, 999);
   patchInt(byId('opt-threads') as HTMLInputElement, 'threads', 0, 256);
 
+  const remoteCodeBox = byId('opt-remote-code') as HTMLInputElement;
+  remoteCodeBox.addEventListener('change', () => {
+    patchSettings({ allowRemoteCode: remoteCodeBox.checked }).catch((err: unknown) =>
+      console.error('Failed to save trust remote code:', err)
+    );
+  });
+
   getSettings()
     .then((s) => {
       document.querySelectorAll<HTMLInputElement>('input[name="idletime"]').forEach((r) => {
@@ -299,6 +324,7 @@ const initBackend = (): void => {
       (byId('opt-ctx') as HTMLInputElement).value = String(s.ctxSize);
       (byId('opt-ngl') as HTMLInputElement).value = String(s.gpuLayers);
       (byId('opt-threads') as HTMLInputElement).value = String(s.threads);
+      remoteCodeBox.checked = s.allowRemoteCode;
     })
     .catch((err: unknown) => console.error('Failed to load settings:', err));
 
@@ -445,6 +471,11 @@ export const mountSettings = (root: HTMLElement): void => {
               <small>Past messages sent to the model (1–100)</small>
             </label>
             <label class="setting-row">
+              <input type="checkbox" id="opt-dateaware" />
+              <span>Date awareness</span>
+              <small>The model is told when the conversation started and when your latest message was sent</small>
+            </label>
+            <label class="setting-row">
               <input type="checkbox" id="opt-confirm-close" />
               <span>Confirm on close</span>
               <small>Ask before closing while a reply is generating</small>
@@ -548,11 +579,28 @@ export const mountSettings = (root: HTMLElement): void => {
           </div>
 
           <div class="section-group">
-            <h3 class="section-title">Engine</h3>
+            <h3 class="section-title">Engines</h3>
             <dl class="about-list">
-              <div class="about-row"><dt>Engine</dt><dd>llama.cpp</dd></div>
+              <div class="about-row"><dt>Active</dt><dd id="be-engine">—</dd></div>
             </dl>
-            <p class="settings-note">More engines may come later.</p>
+            <p class="settings-note">GGUF models run on llama.cpp, safetensors model folders on the python backend — picked automatically per model.</p>
+          </div>
+
+          <div class="section-group">
+            <h3 class="section-title">Python backend (safetensors)</h3>
+            <dl class="about-list">
+              <div class="about-row"><dt>Python</dt><dd id="py-python">—</dd></div>
+              <div class="about-row"><dt>Dependencies</dt><dd id="py-deps">—</dd></div>
+              <div class="about-row"><dt>Running</dt><dd id="py-running">—</dd></div>
+              <div class="about-row"><dt>Model</dt><dd id="py-model">—</dd></div>
+            </dl>
+            <p class="debug-none" id="py-error"></p>
+            <label class="setting-row">
+              <input type="checkbox" id="opt-remote-code" />
+              <span>Trust remote code</span>
+              <small>Run custom python modeling code shipped inside model repos — arbitrary code, enable only for repos you trust</small>
+            </label>
+            <p class="settings-note">Requires python with torch, transformers and safetensors installed.</p>
           </div>
 
           <div class="section-group">

@@ -23,6 +23,8 @@ interface LmSettings {
   ctxSize: number;
   gpuLayers: number;
   threads: number;
+  allowRemoteCode: boolean;
+  dateAwareness: boolean;
 }
 
 interface LmSampling {
@@ -54,6 +56,12 @@ interface LmModelFile {
   size: number | null;
 }
 
+interface LmSafetensorsInfo {
+  files: { name: string; size: number | null }[];
+  totalSize: number | null;
+  needsRemoteCode: boolean;
+}
+
 interface LmModelDetail {
   id: string;
   author: string;
@@ -66,6 +74,7 @@ interface LmModelDetail {
   readme: string | null;
   readmeTruncated: boolean;
   files: LmModelFile[];
+  safetensors: LmSafetensorsInfo | null;
 }
 
 type LmDownloadState =
@@ -90,6 +99,17 @@ interface LmDownloadInfo {
   verified?: boolean;
 }
 
+interface LmPyBackendStatus {
+  python: string | null;
+  depsOk: boolean;
+  missingDeps: string[];
+  running: boolean;
+  ready: boolean;
+  port: number;
+  model: string;
+  lastError: string | null;
+}
+
 interface LmBackendStatus {
   binary: string | null;
   version: string | null;
@@ -98,6 +118,8 @@ interface LmBackendStatus {
   port: number;
   model: string;
   lastError: string | null;
+  engine: 'llamacpp' | 'python' | null;
+  python: LmPyBackendStatus;
 }
 
 interface LmStoredMessage {
@@ -120,11 +142,13 @@ interface LmLocalModel {
   name: string;
   path: string;
   size: number;
+  kind: 'gguf' | 'safetensors';
 }
 
 interface LmChatMessage {
   role: string;
   content: string;
+  ts?: number;
 }
 
 interface LmInstallProgress {
@@ -163,6 +187,11 @@ interface LmApi {
     repo: string,
     file: string
   ) => Promise<LmDownloadInfo | { cancelled: true }>;
+  downloadRepo: (
+    id: string,
+    files: string[]
+  ) => Promise<{ queued: number } | { cancelled: true }>;
+  pickModelDir: () => Promise<string[] | null>;
   pauseDownload: (id: string) => Promise<LmDownloadInfo | null>;
   resumeDownload: (id: string) => Promise<LmDownloadInfo | null>;
   cancelDownload: (id: string) => Promise<LmDownloadInfo | null>;

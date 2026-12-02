@@ -26,6 +26,8 @@ export interface LmSettings {
   ctxSize: number;
   gpuLayers: number;
   threads: number;
+  allowRemoteCode: boolean;
+  dateAwareness: boolean;
 }
 
 export type BackendBuild = 'cpu' | 'vulkan' | 'cuda-12.4' | 'cuda-13.4';
@@ -52,7 +54,9 @@ const DEFAULT_SETTINGS: LmSettings = {
   backendPort: 8391,
   ctxSize: 4096,
   gpuLayers: -1,
-  threads: 0
+  threads: 0,
+  allowRemoteCode: false,
+  dateAwareness: true
 };
 
 const THEME_VALUES: readonly ThemeName[] = ['dark', 'light', 'midnight', 'sand', 'forest'];
@@ -225,6 +229,8 @@ export async function patchSettings(
   ) {
     next.threads = patch.threads;
   }
+  if (typeof patch.allowRemoteCode === 'boolean') next.allowRemoteCode = patch.allowRemoteCode;
+  if (typeof patch.dateAwareness === 'boolean') next.dateAwareness = patch.dateAwareness;
   await ensureStorage();
   const out = { ...next, settingsVersion: SETTINGS_VERSION };
   await writeFile(settingsPath(), JSON.stringify(out, null, 2) + '\n', 'utf8');

@@ -4,28 +4,33 @@ A desktop superapp for language models (LMs), built with Electron.
 
 ## Status
 
-v0.3.1 — LM SuperApp. Home dashboard (stat tiles), Models (HF sort + search, detail panel, queued GGUF downloads
+v0.3.2 — LM SuperApp. Home dashboard (stat tiles), Models (HF sort + search, detail panel, queued GGUF downloads
 with pause/resume/cancel + sha256 verification to
-`~/.lmsuperapp/models/`, local .gguf picker), Chat (custom model select,
+`~/.lmsuperapp/models/`, safetensors batch downloads, local .gguf picker), Chat (custom model select,
 chat history in `~/.lmsuperapp/chats/` with rename/delete hover actions,
 per-chat sampling params + system prompt, streaming replies with a stop
-button and a collapsible model-thinking block, real inference via llama.cpp
-backend), Library (local files + downloads), Finetune and Export
+button and a collapsible model-thinking block, date awareness injection,
+real inference via llama.cpp or the python backend), Library (local files +
+downloads with gguf/safetensors badges, model-folder picker), Finetune and Export
 (placeholders via "+" menu), and Settings (General, Backend, Theme, Changelog, Debug) via the
 sidebar gear. Five themes, text size, fullscreen, debug, devtools,
 modelFile, localFiles, confirmDownload, idleStopMinutes, backendBuild,
 streamReplies, showThinking, notifyOnReply, contextMessages,
 confirmOnClose, defaultModelSort,
-backendPort, ctxSize, gpuLayers and threads
+backendPort, ctxSize, gpuLayers, threads, allowRemoteCode and dateAwareness
 persist to `~/.lmsuperapp/settings.json`. App icon in
-`icons/` (regenerate via `node scripts/gen-icon.mjs`). `src/backend/` holds the
-Python side for future features. `src/llamacpp.ts`
-manages `llama-server` on a configurable port (default 8391): spawn with
-launch params (--ctx-size/--n-gpu-layers/--threads) and a random per-run
---api-key, /health polling,
-OpenAI-style /v1/chat/completions with per-chat sampling, idle auto-stop,
-graceful SIGTERM-then-SIGKILL shutdown (also on app quit),
-status/start/stop IPC. Install
+`icons/` (regenerate via `node scripts/gen-icon.mjs`).
+Two inference engines, routed by model type: `.gguf` files go to
+`src/llamacpp.ts` managing `llama-server` on a configurable port (default 8391), safetensors
+model folders go to `src/pybackend.ts` spawning `src/backend/server.py`
+(torch + transformers, port 8392, asar-unpacked in packaged builds) — one
+engine at a time, switching types stops the other. Both speak the same
+OpenAI-compatible wire format, so `src/oai.ts` is the single shared chat
+client (SSE streaming, think-tag splitting). Each engine gets a random
+per-run api key, /health polling, idle auto-stop and graceful shutdown.
+`src/backend/server.py` loads `AutoModelForCausalLM` bf16/fp32 by device,
+streams via `TextIteratorStreamer`, and only executes custom repo modeling
+code when the "Trust remote code" setting is on. Install
 button pulls the latest llama.cpp Windows release from GitHub into
 `~/.lmsuperapp/bin`, verifying the zip against the release asset's sha256
 digest before extracting. `src/downloads.ts` is the download manager:
@@ -58,6 +63,14 @@ chain. The window denies navigation away from the local app and
   HTTP Range on `.part` files, sha256 verification against HF metadata
 - `src/llamacpp.ts` — llama.cpp backend: locates `llama-server`, spawns it
   with the selected model on port 8391, reports status
+- `src/pybackend.ts` — python backend lifecycle: finds python on PATH, checks
+  torch/transformers/safetensors deps (cached), spawns `server.py` on port
+  8392, surfaces model-load errors from `/health`
+- `src/oai.ts` — shared OpenAI-compatible chat client (SSE streaming,
+  think-tag splitting, per-backend abort) used by both engines
+- `src/backend/server.py` — transformers inference server: stdlib HTTP,
+  `AutoModelForCausalLM` + `TextIteratorStreamer`, bearer auth, abort-aware
+  generation, `trust_remote_code` only behind its flag
 - `src/settings.ts` — `~/.lmsuperapp/` init, `settings.json` load/patch,
   versioned schema + migrations
 - `src/preload.ts` — exposes `window.lmsuperapp` via `contextBridge`

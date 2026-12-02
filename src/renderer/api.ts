@@ -40,6 +40,14 @@ export const downloadModel = (
 ): Promise<LmDownloadInfo | { cancelled: true }> =>
   requireApi().downloadModel(id, repo, file);
 
+export const downloadRepo = (
+  id: string,
+  files: string[]
+): Promise<{ queued: number } | { cancelled: true }> =>
+  requireApi().downloadRepo(id, files);
+
+export const pickModelDir = (): Promise<string[] | null> => requireApi().pickModelDir();
+
 export const pauseDownload = (id: string): Promise<LmDownloadInfo | null> =>
   requireApi().pauseDownload(id);
 

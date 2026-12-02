@@ -1,6 +1,6 @@
 {
   "name": "lm-superapp",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "LM SuperApp - a desktop home for language models",
   "main": "out/main.js",
   "scripts": {
@@ -34,6 +34,9 @@
       "docs/CHANGELOG.md",
       "icons/icon.ico",
       "icons/icon.png"
+    ],
+    "asarUnpack": [
+      "src/backend/**/*"
     ],
     "win": {
       "target": "nsis",
