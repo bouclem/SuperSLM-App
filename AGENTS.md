@@ -23,7 +23,7 @@ Guidelines for working on this repository.
 - `npm run build` = `tsc -p tsconfig.json` (main process) + `tsc -p tsconfig.web.json` (renderer) + esbuild bundle (`--loader:.svg=text`, IIFE, `src/renderer/app.js`).
 - Run the app with `npx electron .` (or `npm start`).
 - `npm run dist` packages a Windows installer via electron-builder (config in `package.json` → `build`, output in `dist/`).
-- `.github/workflows/nightly.yml` builds nightly GitHub prereleases (`nightly-<sha>` tag, version `<base>-nightly.<run-number>` — monotonic so semver update comparison works), skipping nights with no new commits. Each release must carry `latest.yml` + blockmaps or auto-update breaks; stable releases cut by hand need them too (electron-updater reads them, channel switching is `allowPrerelease` in `src/updater.ts`).
+- `.github/workflows/nightly.yml` builds nightly GitHub prereleases (`v<base>-nightly.<run-number>` tag and version — monotonic so semver update comparison works), skipping nights with no new commits. The release tag itself must remain semver; electron-updater ignores non-semver tags such as legacy `nightly-<sha>` before reading `latest.yml`. Each release must carry `latest.yml` + blockmaps or auto-update breaks; stable releases cut by hand need them too (electron-updater reads them, channel switching uses `autoUpdater.channel` + `allowPrerelease` in `src/updater.ts`).
 
 ## Architecture
 

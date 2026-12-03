@@ -29,6 +29,7 @@ const setState = (next: UpdateState): void => {
 export const getUpdateState = (): UpdateState => state;
 
 export const setUpdateChannel = (channel: UpdateChannel): void => {
+  autoUpdater.channel = channel === 'nightly' ? 'nightly' : 'latest';
   autoUpdater.allowPrerelease = channel === 'nightly';
 };
 

@@ -15,6 +15,8 @@ interface LmSettings {
   backendBuild: LmBackendBuild;
   streamReplies: boolean;
   showThinking: boolean;
+  thinkingMarkdown: boolean;
+  webSearch: boolean;
   notifyOnReply: boolean;
   contextMessages: number;
   confirmOnClose: boolean;

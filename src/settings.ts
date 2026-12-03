@@ -18,6 +18,8 @@ export interface LmSettings {
   backendBuild: BackendBuild;
   streamReplies: boolean;
   showThinking: boolean;
+  thinkingMarkdown: boolean;
+  webSearch: boolean;
   notifyOnReply: boolean;
   contextMessages: number;
   confirmOnClose: boolean;
@@ -49,6 +51,8 @@ const DEFAULT_SETTINGS: LmSettings = {
   backendBuild: 'vulkan',
   streamReplies: true,
   showThinking: true,
+  thinkingMarkdown: false,
+  webSearch: false,
   notifyOnReply: false,
   contextMessages: 20,
   confirmOnClose: false,
@@ -188,6 +192,8 @@ export async function patchSettings(
   }
   if (typeof patch.streamReplies === 'boolean') next.streamReplies = patch.streamReplies;
   if (typeof patch.showThinking === 'boolean') next.showThinking = patch.showThinking;
+  if (typeof patch.thinkingMarkdown === 'boolean') next.thinkingMarkdown = patch.thinkingMarkdown;
+  if (typeof patch.webSearch === 'boolean') next.webSearch = patch.webSearch;
   if (typeof patch.notifyOnReply === 'boolean') next.notifyOnReply = patch.notifyOnReply;
   if (typeof patch.confirmOnClose === 'boolean') next.confirmOnClose = patch.confirmOnClose;
   if (

@@ -26,6 +26,8 @@ import { onTabOpen } from '../core/tabs';
 
 const ICON_SEND = icon('send');
 const ICON_STOP = icon('stop');
+const ICON_BRAIN = icon('brain');
+const ICON_GLOBE = icon('globe');
 const ICON_COPY = icon('copy');
 const ICON_RETRY = icon('retry');
 const ICON_EDIT = icon('edit');
@@ -96,6 +98,30 @@ const fmtTime = (ts: number): string => {
   return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${time}`;
 };
 
+const liveSafeCut = (text: string): number => {
+  let inFence = '';
+  let inMath = false;
+  let safe = 0;
+  let offset = 0;
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    const fence = /^(`{3,}|~{3,})/.exec(trimmed)?.[1];
+    if (inFence) {
+      if (trimmed.startsWith(inFence)) inFence = '';
+    } else if (inMath) {
+      if (trimmed.endsWith('$$')) inMath = false;
+    } else if (fence) {
+      inFence = fence;
+    } else if (trimmed.startsWith('$$') && !trimmed.slice(2).endsWith('$$')) {
+      inMath = true;
+    } else if (!trimmed) {
+      safe = Math.min(offset + line.length + 1, text.length);
+    }
+    offset += line.length + 1;
+  }
+  return safe;
+};
+
 export const mountChat = (root: HTMLElement): void => {
   root.innerHTML = `
     <div class="chat">
@@ -108,6 +134,8 @@ export const mountChat = (root: HTMLElement): void => {
           <p class="chat-empty" id="chat-empty">Pick a model above, then send a message.</p>
         </div>
         <form class="chat-bar" id="chat-form">
+          <button class="chat-toggle" id="chat-toggle-think" type="button" aria-label="Toggle model thinking" title="Show model thinking">${ICON_BRAIN}</button>
+          <button class="chat-toggle" id="chat-toggle-search" type="button" aria-label="Toggle internet search" title="Internet search">${ICON_GLOBE}</button>
           <input
             id="chat-input"
             class="chat-input"
@@ -156,7 +184,13 @@ export const mountChat = (root: HTMLElement): void => {
   let history: UIMsg[] = [];
   let chatId = newChatId();
   let pending = false;
-  let chatCfg = { streamReplies: true, notifyOnReply: false, showThinking: true };
+  let chatCfg = {
+    streamReplies: true,
+    notifyOnReply: false,
+    showThinking: true,
+    thinkingMarkdown: false,
+    webSearch: false
+  };
   let sampling: LmSampling = { ...DEFAULT_SAMPLING };
   let chatTitleOverride: string | null = null;
 
@@ -166,6 +200,38 @@ export const mountChat = (root: HTMLElement): void => {
   const topPIn = byId('cs-topp') as HTMLInputElement;
   const topKIn = byId('cs-topk') as HTMLInputElement;
   const sysIn = byId('cs-sys') as HTMLTextAreaElement;
+  const thinkToggle = byId('chat-toggle-think') as HTMLButtonElement;
+  const searchToggle = byId('chat-toggle-search') as HTMLButtonElement;
+
+  const syncToggles = (): void => {
+    thinkToggle.classList.toggle('is-on', chatCfg.showThinking);
+    thinkToggle.setAttribute('aria-pressed', String(chatCfg.showThinking));
+    searchToggle.classList.toggle('is-on', chatCfg.webSearch);
+    searchToggle.setAttribute('aria-pressed', String(chatCfg.webSearch));
+  };
+
+  const bindToggle = (
+    btn: HTMLButtonElement,
+    key: 'showThinking' | 'webSearch',
+    errorLabel: string
+  ): void => {
+    btn.addEventListener('click', () => {
+      const on = !chatCfg[key];
+      chatCfg[key] = on;
+      syncToggles();
+      patchSettings({ [key]: on }).catch((err: unknown) => {
+        chatCfg[key] = !on;
+        syncToggles();
+        console.error(`Failed to save ${errorLabel}:`, err);
+      });
+    });
+  };
+  bindToggle(thinkToggle, 'showThinking', 'thinking toggle');
+  bindToggle(searchToggle, 'webSearch', 'internet search');
+  thinkToggle.addEventListener('click', () => {
+    if (!pending && history.length) renderAll(false);
+  });
+  syncToggles();
 
   paramsBtn.addEventListener('click', () => {
     side.hidden = !side.hidden;
@@ -191,30 +257,111 @@ export const mountChat = (root: HTMLElement): void => {
   let liveBody: HTMLElement | null = null;
   let liveText = '';
   let liveThink = '';
-  let liveQueued = false;
+  let liveTimer: number | null = null;
+  let liveTailEl: HTMLElement | null = null;
+  let liveThinkEl: HTMLDetailsElement | null = null;
+  let liveThinkTextEl: HTMLElement | null = null;
+  let liveThinkRenderedLen = 0;
+  let liveRenderedLen = 0;
+  let followOutput = true;
 
-  const thinkBlock = (text: string, open: boolean): string =>
-    text && chatCfg.showThinking
-      ? `<details class="msg-think"${open ? ' open' : ''}><summary>${
-          open ? 'Thinking…' : 'Thought process'
-        }</summary><div class="msg-think-text">${escapeHtml(text)}</div></details>`
+  const nearBottom = (): boolean =>
+    scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 80;
+
+  const scrollToBottom = (): void => {
+    followOutput = true;
+    scroll.scrollTop = scroll.scrollHeight;
+  };
+
+  const scrollIfFollowing = (): void => {
+    if (followOutput) scroll.scrollTop = scroll.scrollHeight;
+  };
+
+  scroll.addEventListener('scroll', () => {
+    followOutput = nearBottom();
+  });
+
+  const resetLive = (): void => {
+    liveText = '';
+    liveThink = '';
+    liveTailEl = null;
+    liveThinkEl = null;
+    liveThinkTextEl = null;
+    liveThinkRenderedLen = 0;
+    liveRenderedLen = 0;
+    if (liveTimer !== null) {
+      clearTimeout(liveTimer);
+      liveTimer = null;
+    }
+  };
+
+  const thinkBlock = (text: string, open: boolean): string => {
+    if (!text || !chatCfg.showThinking) return '';
+    const markdown = !open && chatCfg.thinkingMarkdown;
+    const body = markdown ? renderMarkdown(text) : escapeHtml(text);
+    return `<details class="msg-think"${open ? ' open' : ''}><summary>${
+      open ? 'Thinking…' : 'Thought process'
+    }</summary><div class="msg-think-text${markdown ? ' is-md' : ''}">${body}</div></details>`;
+  };
+
+  const ensureLiveStructure = (): boolean => {
+    if (!liveBody) return false;
+    if (liveTailEl) return true;
+    liveBody.textContent = '';
+    const details = document.createElement('details');
+    details.className = 'msg-think';
+    details.open = true;
+    details.hidden = true;
+    const summary = document.createElement('summary');
+    summary.textContent = 'Thinking…';
+    const thinkText = document.createElement('div');
+    thinkText.className = 'msg-think-text';
+    details.append(summary, thinkText);
+    const tail = document.createElement('div');
+    tail.className = 'stream-live-tail';
+    liveBody.append(details, tail);
+    liveThinkEl = details;
+    liveThinkTextEl = thinkText;
+    liveTailEl = tail;
+    liveThinkRenderedLen = 0;
+    return true;
+  };
+
+  const renderLive = (): void => {
+    liveTimer = null;
+    if (!liveBody || !ensureLiveStructure() || !liveTailEl) return;
+    if (liveThinkEl && liveThinkTextEl) {
+      const showThink = Boolean(liveThink && chatCfg.showThinking);
+      liveThinkEl.hidden = !showThink;
+      if (showThink && liveThink.length > liveThinkRenderedLen) {
+        liveThinkTextEl.append(document.createTextNode(liveThink.slice(liveThinkRenderedLen)));
+        liveThinkRenderedLen = liveThink.length;
+      }
+    }
+    const cut = liveSafeCut(liveText);
+    if (cut > liveRenderedLen) {
+      const template = document.createElement('template');
+      template.innerHTML = renderMarkdown(liveText.slice(liveRenderedLen, cut));
+      renderMath(template.content);
+      liveBody.insertBefore(template.content, liveTailEl);
+      liveRenderedLen = cut;
+    }
+    const tail = liveText.slice(liveRenderedLen);
+    liveTailEl.innerHTML = tail
+      ? tail.length <= 1600
+        ? renderMarkdown(tail)
+        : `<span class="stream-tail">${escapeHtml(tail)}</span>`
       : '';
-
-  const liveHtml = (): string =>
-    thinkBlock(liveThink, true) + (liveText ? renderMarkdown(liveText) : '');
+    if (tail && tail.length <= 1600) renderMath(liveTailEl);
+    scrollIfFollowing();
+  };
 
   onChatChunk((chunk) => {
     if (!liveBody) return;
     if (chunk.kind === 'thinking') liveThink += chunk.text;
     else liveText += chunk.text;
-    if (liveQueued) return;
-    liveQueued = true;
-    requestAnimationFrame(() => {
-      liveQueued = false;
-      if (!liveBody) return;
-      liveBody.innerHTML = liveHtml();
-      scroll.scrollTop = scroll.scrollHeight;
-    });
+    if (liveTimer !== null) return;
+    liveTimer = window.setTimeout(renderLive, 120);
   });
 
   const notifyReply = (content: string): void => {
@@ -269,7 +416,7 @@ export const mountChat = (root: HTMLElement): void => {
     div.className = `msg msg-${kind} msg-in`;
     div.innerHTML = `<div class="msg-body">${html}</div>`;
     scroll.appendChild(div);
-    scroll.scrollTop = scroll.scrollHeight;
+    scrollToBottom();
     return div;
   };
 
@@ -316,8 +463,7 @@ export const mountChat = (root: HTMLElement): void => {
   };
 
   const renderAll = (toBottom = true, animateLast = false): void => {
-    const atBottom =
-      scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 40;
+    const atBottom = nearBottom();
     scroll.innerHTML = '';
     if (!history.length) {
       const p = document.createElement('p');
@@ -331,7 +477,7 @@ export const mountChat = (root: HTMLElement): void => {
     history.forEach((m, i) => scroll.appendChild(msgEl(m, i)));
     if (animateLast) scroll.lastElementChild?.classList.add('msg-in');
     renderMath(scroll);
-    if (toBottom || atBottom) scroll.scrollTop = scroll.scrollHeight;
+    if (toBottom || atBottom) scrollToBottom();
   };
 
   const debugBlock = (err: unknown): string =>
@@ -341,12 +487,12 @@ export const mountChat = (root: HTMLElement): void => {
 
   const runCompletion = (popOnError: boolean): void => {
     setBusy(true);
-    liveText = '';
-    liveThink = '';
+    resetLive();
     const thinking = addMsg('thinking', '<em>Starting model / thinking…</em>');
     liveBody = thinking.querySelector<HTMLElement>('.msg-body');
     chatSend(history.map(toFlat), chatCfg.streamReplies, sampling)
       .then((res) => {
+        resetLive();
         liveBody = null;
         if (res.stopped && !res.content && !res.thinking) {
           thinking.remove();
@@ -366,6 +512,7 @@ export const mountChat = (root: HTMLElement): void => {
         if (!res.stopped) notifyReply(res.content);
       })
       .catch((err: unknown) => {
+        resetLive();
         liveBody = null;
         reportDebug('chat.send', err);
         thinking.className = 'msg msg-error';
@@ -376,7 +523,7 @@ export const mountChat = (root: HTMLElement): void => {
       })
       .finally(() => {
         setBusy(false);
-        scroll.scrollTop = scroll.scrollHeight;
+        scrollIfFollowing();
         input.focus();
       });
   };
@@ -390,11 +537,11 @@ export const mountChat = (root: HTMLElement): void => {
       .querySelector(`.msg[data-index="${index}"]`)
       ?.querySelector<HTMLElement>('.msg-body');
     if (body) body.innerHTML = '<em>Thinking…</em>';
-    liveText = '';
-    liveThink = '';
+    resetLive();
     liveBody = body ?? null;
     chatSend(context, chatCfg.streamReplies, sampling)
       .then((res) => {
+        resetLive();
         liveBody = null;
         m.versions.push(res.content);
         m.vi = m.versions.length - 1;
@@ -406,6 +553,7 @@ export const mountChat = (root: HTMLElement): void => {
         save();
       })
       .catch((err: unknown) => {
+        resetLive();
         liveBody = null;
         reportDebug('chat.retry', err);
       })
@@ -505,8 +653,11 @@ export const mountChat = (root: HTMLElement): void => {
         chatCfg = {
           streamReplies: s.streamReplies,
           notifyOnReply: s.notifyOnReply,
-          showThinking: s.showThinking
+          showThinking: s.showThinking,
+          thinkingMarkdown: s.thinkingMarkdown,
+          webSearch: s.webSearch
         };
+        syncToggles();
         if (!pending && history.length) renderAll(false);
         modelSel.setOptions([
           ...s.localFiles

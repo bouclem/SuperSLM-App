@@ -76,6 +76,7 @@ const isTableSep = (line: string): boolean =>
 
 const FENCE_RE = /^(`{3,}|~{3,})\s*([\w#+.-]*)/;
 const isFence = (line: string): boolean => FENCE_RE.test(line.trim());
+const HR_RE = /^(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
 
 const codeBlock = (buf: string[], lang: string): string =>
   `<pre class="md-code"><button class="code-copy" type="button" title="Copy code">${icon('copy')}</button><code${
@@ -171,6 +172,13 @@ export const renderMarkdown = (md: string): string => {
       continue;
     }
     closeIndent();
+
+    if (HR_RE.test(trimmed)) {
+      closeLists();
+      html += '<hr class="md-hr" />';
+      i += 1;
+      continue;
+    }
 
     if (trimmed.startsWith('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
       closeLists();

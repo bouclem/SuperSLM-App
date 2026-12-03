@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.5 - 2026-12-03
+
+- Fixed nightly auto-update discovery: nightly release tags are now semver (`v<base>-nightly.<run>`) instead of `nightly-<sha>`, and the updater sets both the electron-updater channel and `allowPrerelease`. Already-published `nightly-<sha>` releases remain invisible to electron-updater; only nightlies produced after this change are detectable. The stable channel still needs a real non-prerelease GitHub release
+- Fixed markdown separators: `---`, `***` and `___` now render as horizontal rules instead of plain text
+- Fixed scrolling while a reply generates: streaming no longer forces the chat back to the bottom; auto-follow continues only when you are already near the bottom
+- Reduced micro-freezes during long streaming replies: markdown is rendered incrementally and throttled instead of reparsing and rebuilding the whole reply every animation frame
+- New "Markdown in thinking" setting (off by default): finished thinking blocks can render as markdown instead of plain text
+- New model-decided internet search (off by default): when enabled, the model may emit a search request, the main process performs a small keyless DuckDuckGo HTML search, and the results are injected as untrusted reference data for a follow-up answer. Small local models may use the format inconsistently
+- Chat input gained two compact toggles: brain for showing model thinking and globe for internet search; both persist as settings
+
 ## 0.3.4 - 2026-12-02
 
 - Fixed the multi-second freezes when clicking buttons: backend status checks ran `spawnSync` in the main process — a python probe on *every* status call plus a torch-import deps check every time its 60s cache expired (importing torch takes seconds). While blocked, the whole app's IPC stalled no matter what you clicked. Python/binary lookups are now memoized for the session, and the deps check probes asynchronously in the background — status reads never spawn processes anymore (Settings shows "checking…" until the first probe lands)

@@ -1,4 +1,5 @@
 import backend from '../icons/backend.svg';
+import brain from '../icons/brain.svg';
 import bug from '../icons/bug.svg';
 import caret from '../icons/caret.svg';
 import changelog from '../icons/changelog.svg';
@@ -11,6 +12,7 @@ import edit from '../icons/edit.svg';
 import export_ from '../icons/export.svg';
 import file from '../icons/file.svg';
 import finetune from '../icons/finetune.svg';
+import globe from '../icons/globe.svg';
 import heart from '../icons/heart.svg';
 import home from '../icons/home.svg';
 import info from '../icons/info.svg';
@@ -27,6 +29,7 @@ import tune from '../icons/tune.svg';
 
 const ICONS: Record<string, string> = {
   backend,
+  brain,
   bug,
   caret,
   changelog,
@@ -39,6 +42,7 @@ const ICONS: Record<string, string> = {
   export: export_,
   file,
   finetune,
+  globe,
   heart,
   home,
   info,

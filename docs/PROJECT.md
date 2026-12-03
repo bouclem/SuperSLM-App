@@ -4,19 +4,20 @@ A desktop superapp for language models (LMs), built with Electron.
 
 ## Status
 
-v0.3.3 — LM SuperApp. Home dashboard (stat tiles, continue-last-chat tile + recent
+v0.3.5 — LM SuperApp. Home dashboard (stat tiles, continue-last-chat tile + recent
 downloads row — all local state), Models (HF sort + search, detail panel, queued GGUF downloads
 with pause/resume/cancel + sha256 verification to
 `~/.lmsuperapp/models/`, safetensors batch downloads, local .gguf picker), Chat (custom model select,
 chat history in `~/.lmsuperapp/chats/` with rename/delete hover actions,
 per-chat sampling params + system prompt, streaming replies with a stop
-button and a collapsible model-thinking block, date awareness injection,
-real inference via llama.cpp or the python backend), Library (local files +
+button and a collapsible model-thinking block, input-row toggles for thinking
+and internet search, optional markdown rendering in thinking, date awareness injection,
+model-decided web search, real inference via llama.cpp or the python backend), Library (local files +
 downloads with gguf/safetensors badges, model-folder picker), Finetune and Export
 (placeholders via "+" menu), and Settings (General, Backend, Theme, Changelog, Debug) via the
 sidebar gear. Five themes, text size, fullscreen, debug, devtools,
 modelFile, localFiles, confirmDownload, idleStopMinutes, backendBuild,
-streamReplies, showThinking, notifyOnReply, contextMessages,
+streamReplies, showThinking, thinkingMarkdown, webSearch, notifyOnReply, contextMessages,
 confirmOnClose, defaultModelSort,
 backendPort, ctxSize, gpuLayers, threads, allowRemoteCode, dateAwareness,
 updateChannel and skippedUpdate
@@ -43,7 +44,7 @@ chain. The window denies navigation away from the local app and
 `window.open` popups. `src/updater.ts` wires electron-updater against the
 GitHub repo's releases (packaged builds only): background checks + download,
 restart-or-later banner, install-on-quit, per-version skip, stable/nightly
-channel via `allowPrerelease`. Renderer is modular: core/api/views.
+channel via electron-updater `channel` + `allowPrerelease`. Renderer is modular: core/api/views.
 
 ## Stack
 
@@ -73,6 +74,9 @@ channel via `allowPrerelease`. Renderer is modular: core/api/views.
   8392, surfaces model-load errors from `/health`
 - `src/oai.ts` — shared OpenAI-compatible chat client (SSE streaming,
   think-tag splitting, per-backend abort) used by both engines
+- `src/websearch.ts` — keyless DuckDuckGo HTML search helper and parsing of
+  model-emitted `<search>query</search>` requests; results are timeout-bound,
+  size-limited and injected as untrusted reference data
 - `src/backend/server.py` — transformers inference server: stdlib HTTP,
   `AutoModelForCausalLM` + `TextIteratorStreamer`, bearer auth, abort-aware
   generation, `trust_remote_code` only behind its flag
@@ -118,12 +122,14 @@ npm run dist # same build, then electron-builder → dist/LM SuperApp Setup <ver
 electron-builder (config in `package.json` → `build`) packages `out/`,
 `src/renderer/`, `src/backend/`, `docs/CHANGELOG.md` and the app icon into a
 NSIS installer. `.github/workflows/nightly.yml` runs nightly (cron + manual):
-skips when HEAD equals the last `nightly-*` tag, otherwise versions the build
-`<package.json version>-nightly.<run-number>` (monotonic, so semver update
-comparison works), builds the `.exe`, generates
+skips when HEAD equals the newest legacy `nightly-*` or semver `v*-nightly.*`
+tag, otherwise versions the build `<package.json version>-nightly.<run-number>`
+(monotonic, so semver update comparison works), builds the `.exe`, generates
 `SHA256SUMS.txt`, and publishes a
-GitHub prerelease tagged `nightly-<sha>` with the exe, checksums, `latest.yml`
+GitHub prerelease tagged `v<package.json version>-nightly.<run-number>` with the exe, checksums, `latest.yml`
 and blockmaps — the yml is what electron-updater reads to discover updates.
+The tag itself must stay semver: electron-updater ignores non-semver release
+tags before looking at `latest.yml`.
 
 ## Direction
 

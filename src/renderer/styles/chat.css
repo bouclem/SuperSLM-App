@@ -351,6 +351,44 @@
   border-top: 1px solid var(--line);
 }
 
+.chat-toggle {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 42px;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--faint);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.chat-toggle:hover {
+  color: var(--text);
+}
+
+.chat-toggle.is-on {
+  border-color: color-mix(in oklch, var(--accent) 55%, var(--line));
+  background: color-mix(in oklch, var(--accent) 15%, var(--raised));
+  color: var(--accent);
+}
+
+.chat-toggle .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.stream-live-tail {
+  display: contents;
+}
+
+.stream-tail {
+  white-space: pre-wrap;
+}
+
 .chat-input {
   flex: 1;
   padding: 12px 16px;
@@ -427,6 +465,18 @@
   color: var(--dim);
   font-size: 13px;
   white-space: pre-wrap;
+}
+
+.msg-think-text.is-md {
+  white-space: normal;
+}
+
+.msg-think-text.is-md > :first-child {
+  margin-top: 0;
+}
+
+.msg-think-text.is-md > :last-child {
+  margin-bottom: 0;
 }
 
 .msg:last-child {

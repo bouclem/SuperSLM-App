@@ -76,6 +76,8 @@ const initGeneral = (): void => {
   const confirmBox = byId('opt-confirm-dl') as HTMLInputElement;
   const streamBox = byId('opt-stream') as HTMLInputElement;
   const thinkBox = byId('opt-thinking') as HTMLInputElement;
+  const thinkMdBox = byId('opt-thinking-md') as HTMLInputElement;
+  const webSearchBox = byId('opt-websearch') as HTMLInputElement;
   const notifyBox = byId('opt-notify') as HTMLInputElement;
   const contextBox = byId('opt-context') as HTMLInputElement;
   const confirmCloseBox = byId('opt-confirm-close') as HTMLInputElement;
@@ -86,6 +88,8 @@ const initGeneral = (): void => {
       confirmBox.checked = s.confirmDownload;
       streamBox.checked = s.streamReplies;
       thinkBox.checked = s.showThinking;
+      thinkMdBox.checked = s.thinkingMarkdown;
+      webSearchBox.checked = s.webSearch;
       notifyBox.checked = s.notifyOnReply;
       contextBox.value = String(s.contextMessages);
       confirmCloseBox.checked = s.confirmOnClose;
@@ -105,6 +109,8 @@ const initGeneral = (): void => {
   };
   patchBool(streamBox, 'streamReplies');
   patchBool(thinkBox, 'showThinking');
+  patchBool(thinkMdBox, 'thinkingMarkdown');
+  patchBool(webSearchBox, 'webSearch');
   patchBool(notifyBox, 'notifyOnReply');
   patchBool(confirmCloseBox, 'confirmOnClose');
   patchBool(dateAwareBox, 'dateAwareness');
@@ -528,6 +534,16 @@ export const mountSettings = (root: HTMLElement): void => {
               <input type="checkbox" id="opt-thinking" />
               <span>Show model thinking</span>
               <small>Collapsible block with the model's reasoning</small>
+            </label>
+            <label class="setting-row">
+              <input type="checkbox" id="opt-thinking-md" />
+              <span>Markdown in thinking</span>
+              <small>Render reasoning text as markdown instead of plain text</small>
+            </label>
+            <label class="setting-row">
+              <input type="checkbox" id="opt-websearch" />
+              <span>Internet search</span>
+              <small>Let the model request a web search when it needs current information</small>
             </label>
             <label class="setting-row">
               <input type="checkbox" id="opt-notify" />
