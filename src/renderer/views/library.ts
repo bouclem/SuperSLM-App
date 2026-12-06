@@ -47,7 +47,7 @@ export const mountLibrary = (root: HTMLElement): void => {
           const active = m.path === s.modelFile;
           return `
             <li class="lib-row${active ? ' is-active' : ''}">
-              <span class="lib-name" title="${escapeHtml(m.path)}">
+              <span class="lib-name" data-tip="${escapeHtml(m.path)}">
                 ${escapeHtml(m.name)}${m.local ? ' <span class="lib-tag">local</span>' : ''}
                 <span class="lib-tag lib-kind">${m.kind === 'gguf' ? 'gguf' : 'safetensors'}</span>
               </span>

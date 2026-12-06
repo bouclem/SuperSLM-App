@@ -863,6 +863,32 @@ body {
   color: var(--dim);
 }
 
+/* ---- tooltips ---- */
+
+.app-tooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: 280px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--sidebar);
+  box-shadow: 0 8px 24px oklch(0 0 0 / 0.28);
+  color: var(--dim);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.12s var(--ease-out-quint), transform 0.12s var(--ease-out-quint);
+}
+
+.app-tooltip.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
 /* ---- scrollbars ---- */
 
 ::-webkit-scrollbar {

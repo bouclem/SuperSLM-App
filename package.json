@@ -1,6 +1,6 @@
 {
   "name": "lm-superapp",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "LM SuperApp - a desktop home for language models",
   "main": "out/main.js",
   "scripts": {
@@ -8,7 +8,7 @@
     "start": "npm run build && electron .",
     "dist": "npm run build && electron-builder"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Sqersters",
   "devDependencies": {
     "@types/node": "26.6.3",

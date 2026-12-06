@@ -79,7 +79,7 @@ const isFence = (line: string): boolean => FENCE_RE.test(line.trim());
 const HR_RE = /^(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
 
 const codeBlock = (buf: string[], lang: string): string =>
-  `<pre class="md-code"><button class="code-copy" type="button" title="Copy code">${icon('copy')}</button><code${
+  `<pre class="md-code"><button class="code-copy" type="button" data-tip="Copy code">${icon('copy')}</button><code${
     lang ? ` class="language-${escapeHtml(lang)}"` : ''
   }>${highlightCode(buf.join('\n'), lang)}</code></pre>`;
 
@@ -162,7 +162,7 @@ export const renderMarkdown = (md: string): string => {
     if (indented && listStack.length === 0) {
       if (!inIndent) {
         closeLists();
-        html += `<pre class="md-code"><button class="code-copy" type="button" title="Copy code">${icon('copy')}</button><code>`;
+        html += `<pre class="md-code"><button class="code-copy" type="button" data-tip="Copy code">${icon('copy')}</button><code>`;
         inIndent = true;
       } else {
         html += '\n';
@@ -243,7 +243,7 @@ export const renderMarkdown = (md: string): string => {
     html += `<section class="md-footnotes"><ol>${ctx.footOrder
       .map(
         (id, n) =>
-          `<li id="fn-${ctx.uid}-${n}">${inlineMd(ctx.footDefs.get(id) ?? id, ctx)}<a class="md-fnback" data-target="fnref-${ctx.uid}-${n}" title="Back to reference">↩</a></li>`
+          `<li id="fn-${ctx.uid}-${n}">${inlineMd(ctx.footDefs.get(id) ?? id, ctx)}<a class="md-fnback" data-target="fnref-${ctx.uid}-${n}" data-tip="Back to reference">↩</a></li>`
       )
       .join('')}</ol></section>`;
   }

@@ -4,20 +4,21 @@ A desktop superapp for language models (LMs), built with Electron.
 
 ## Status
 
-v0.3.5 — LM SuperApp. Home dashboard (stat tiles, continue-last-chat tile + recent
+v0.3.6 — LM SuperApp. Home dashboard (stat tiles, continue-last-chat tile + recent
 downloads row — all local state), Models (HF sort + search, detail panel, queued GGUF downloads
 with pause/resume/cancel + sha256 verification to
 `~/.lmsuperapp/models/`, safetensors batch downloads, local .gguf picker), Chat (custom model select,
 chat history in `~/.lmsuperapp/chats/` with rename/delete hover actions,
 per-chat sampling params + system prompt, streaming replies with a stop
-button and a collapsible model-thinking block, input-row toggles for thinking
+button and a collapsible model-thinking block, input-row toggles for model thinking
 and internet search, optional markdown rendering in thinking, date awareness injection,
-model-decided web search, real inference via llama.cpp or the python backend), Library (local files +
+model-decided web search, real inference via llama.cpp or the python backend), custom themed
+tooltips instead of native hover tooltips, Library (local files +
 downloads with gguf/safetensors badges, model-folder picker), Finetune and Export
 (placeholders via "+" menu), and Settings (General, Backend, Theme, Changelog, Debug) via the
 sidebar gear. Five themes, text size, fullscreen, debug, devtools,
 modelFile, localFiles, confirmDownload, idleStopMinutes, backendBuild,
-streamReplies, showThinking, thinkingMarkdown, webSearch, notifyOnReply, contextMessages,
+streamReplies, showThinking, thinkingMarkdown, modelThinking, webSearch, notifyOnReply, contextMessages,
 confirmOnClose, defaultModelSort,
 backendPort, ctxSize, gpuLayers, threads, allowRemoteCode, dateAwareness,
 updateChannel and skippedUpdate
@@ -29,7 +30,8 @@ model folders go to `src/pybackend.ts` spawning `src/backend/server.py`
 (torch + transformers, port 8392, asar-unpacked in packaged builds) — one
 engine at a time, switching types stops the other. Both speak the same
 OpenAI-compatible wire format, so `src/oai.ts` is the single shared chat
-client (SSE streaming, think-tag splitting). Each engine gets a random
+client (SSE streaming, think-tag splitting, per-request `reasoning_effort` /
+`chat_template_kwargs` for disabling thinking). Each engine gets a random
 per-run api key, /health polling, idle auto-stop and graceful shutdown.
 `src/backend/server.py` loads `AutoModelForCausalLM` bf16/fp32 by device,
 streams via `TextIteratorStreamer`, and only executes custom repo modeling
@@ -91,8 +93,8 @@ channel via electron-updater `channel` + `allowPrerelease`. Renderer is modular:
   `onTabOpen` lazy hooks), `markdown.ts` (md + KaTeX + footnotes + task/nested
   lists), `highlight.ts` (highlight.js core + curated languages for fenced
   code), `select.ts` (custom dropdown, arrow-key nav), `theme.ts` (apply +
-  persist), `debug.ts` (debug flag + recent-error log emitting
-  `lmsuperapp:debug`), `updates.ts` (restart-to-update banner)
+  persist), `tooltip.ts` (themed hover/focus tooltips), `debug.ts` (debug flag
+  + recent-error log emitting `lmsuperapp:debug`), `updates.ts` (restart-to-update banner)
 - `src/renderer/views/` — `home.ts`, `models.ts`, `chat.ts`, `settings.ts` — each
   `mount(root)` renders markup into its tab section and wires its own events
 - `src/renderer/styles/` — `base.css` (theme vars, shell, sidebar, shared),

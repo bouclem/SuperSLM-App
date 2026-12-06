@@ -278,10 +278,11 @@ export const abortPyChat = (): void => client.abortChat();
 export const pyChatCompletion = async (
   messages: ChatMessage[],
   onChunk?: (chunk: ChatChunk) => void,
-  sampling?: SamplingParams
+  sampling?: SamplingParams,
+  thinkingEnabled = true
 ): Promise<{ content: string; thinking?: string; tokens?: number; stopped?: boolean }> => {
   if (!proc) throw new Error('BACKEND_DOWN: backend is not running');
-  return client.chatCompletion(messages, onChunk, sampling);
+  return client.chatCompletion(messages, onChunk, sampling, thinkingEnabled);
 };
 
 export const stopPyBackend = async (): Promise<PyBackendStatus> => {

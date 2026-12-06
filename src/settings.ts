@@ -19,6 +19,7 @@ export interface LmSettings {
   streamReplies: boolean;
   showThinking: boolean;
   thinkingMarkdown: boolean;
+  modelThinking: boolean;
   webSearch: boolean;
   notifyOnReply: boolean;
   contextMessages: number;
@@ -52,6 +53,7 @@ const DEFAULT_SETTINGS: LmSettings = {
   streamReplies: true,
   showThinking: true,
   thinkingMarkdown: false,
+  modelThinking: true,
   webSearch: false,
   notifyOnReply: false,
   contextMessages: 20,
@@ -193,6 +195,7 @@ export async function patchSettings(
   if (typeof patch.streamReplies === 'boolean') next.streamReplies = patch.streamReplies;
   if (typeof patch.showThinking === 'boolean') next.showThinking = patch.showThinking;
   if (typeof patch.thinkingMarkdown === 'boolean') next.thinkingMarkdown = patch.thinkingMarkdown;
+  if (typeof patch.modelThinking === 'boolean') next.modelThinking = patch.modelThinking;
   if (typeof patch.webSearch === 'boolean') next.webSearch = patch.webSearch;
   if (typeof patch.notifyOnReply === 'boolean') next.notifyOnReply = patch.notifyOnReply;
   if (typeof patch.confirmOnClose === 'boolean') next.confirmOnClose = patch.confirmOnClose;

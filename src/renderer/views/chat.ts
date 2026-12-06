@@ -128,14 +128,14 @@ export const mountChat = (root: HTMLElement): void => {
       <div class="chat-main">
         <div class="chat-top">
           <div id="chat-model-sel"></div>
-          <button class="icon-btn" id="chat-params" type="button" aria-label="Chat settings" title="Chat settings">${ICON_TUNE}</button>
+          <button class="icon-btn" id="chat-params" type="button" aria-label="Chat settings" data-tip="Chat settings">${ICON_TUNE}</button>
         </div>
         <div class="chat-scroll" id="chat-scroll">
           <p class="chat-empty" id="chat-empty">Pick a model above, then send a message.</p>
         </div>
         <form class="chat-bar" id="chat-form">
-          <button class="chat-toggle" id="chat-toggle-think" type="button" aria-label="Toggle model thinking" title="Show model thinking">${ICON_BRAIN}</button>
-          <button class="chat-toggle" id="chat-toggle-search" type="button" aria-label="Toggle internet search" title="Internet search">${ICON_GLOBE}</button>
+          <button class="chat-toggle" id="chat-toggle-think" type="button" aria-label="Toggle model thinking" data-tip="Model thinking">${ICON_BRAIN}</button>
+          <button class="chat-toggle" id="chat-toggle-search" type="button" aria-label="Toggle internet search" data-tip="Internet search">${ICON_GLOBE}</button>
           <input
             id="chat-input"
             class="chat-input"
@@ -189,6 +189,7 @@ export const mountChat = (root: HTMLElement): void => {
     notifyOnReply: false,
     showThinking: true,
     thinkingMarkdown: false,
+    modelThinking: true,
     webSearch: false
   };
   let sampling: LmSampling = { ...DEFAULT_SAMPLING };
@@ -204,15 +205,18 @@ export const mountChat = (root: HTMLElement): void => {
   const searchToggle = byId('chat-toggle-search') as HTMLButtonElement;
 
   const syncToggles = (): void => {
-    thinkToggle.classList.toggle('is-on', chatCfg.showThinking);
-    thinkToggle.setAttribute('aria-pressed', String(chatCfg.showThinking));
+    thinkToggle.classList.toggle('is-on', chatCfg.modelThinking);
+    thinkToggle.setAttribute('aria-pressed', String(chatCfg.modelThinking));
+    thinkToggle.dataset.tip = chatCfg.modelThinking
+      ? 'Thinking enabled — click to disable'
+      : 'Thinking disabled — click to enable';
     searchToggle.classList.toggle('is-on', chatCfg.webSearch);
     searchToggle.setAttribute('aria-pressed', String(chatCfg.webSearch));
   };
 
   const bindToggle = (
     btn: HTMLButtonElement,
-    key: 'showThinking' | 'webSearch',
+    key: 'modelThinking' | 'webSearch',
     errorLabel: string
   ): void => {
     btn.addEventListener('click', () => {
@@ -226,11 +230,8 @@ export const mountChat = (root: HTMLElement): void => {
       });
     });
   };
-  bindToggle(thinkToggle, 'showThinking', 'thinking toggle');
+  bindToggle(thinkToggle, 'modelThinking', 'model thinking');
   bindToggle(searchToggle, 'webSearch', 'internet search');
-  thinkToggle.addEventListener('click', () => {
-    if (!pending && history.length) renderAll(false);
-  });
   syncToggles();
 
   paramsBtn.addEventListener('click', () => {
@@ -438,11 +439,11 @@ export const mountChat = (root: HTMLElement): void => {
         : '';
     div.innerHTML = `<div class="msg-body">${think}${body}</div>
       <div class="msg-acts">
-        <button class="msg-act" data-act="copy" type="button" aria-label="Copy" title="Copy">${ICON_COPY}</button>
+        <button class="msg-act" data-act="copy" type="button" aria-label="Copy" data-tip="Copy">${ICON_COPY}</button>
         ${
           m.role === 'assistant'
-            ? `<button class="msg-act" data-act="retry" type="button" aria-label="Retry" title="Retry">${ICON_RETRY}</button>`
-            : `<button class="msg-act" data-act="edit" type="button" aria-label="Edit" title="Edit">${ICON_EDIT}</button>`
+            ? `<button class="msg-act" data-act="retry" type="button" aria-label="Retry" data-tip="Retry">${ICON_RETRY}</button>`
+            : `<button class="msg-act" data-act="edit" type="button" aria-label="Edit" data-tip="Edit">${ICON_EDIT}</button>`
         }
         ${nav}
       </div>
@@ -488,7 +489,10 @@ export const mountChat = (root: HTMLElement): void => {
   const runCompletion = (popOnError: boolean): void => {
     setBusy(true);
     resetLive();
-    const thinking = addMsg('thinking', '<em>Starting model / thinking…</em>');
+    const thinking = addMsg(
+      'thinking',
+      chatCfg.modelThinking ? '<em>Starting model / thinking…</em>' : '<em>Starting model…</em>'
+    );
     liveBody = thinking.querySelector<HTMLElement>('.msg-body');
     chatSend(history.map(toFlat), chatCfg.streamReplies, sampling)
       .then((res) => {
@@ -536,7 +540,7 @@ export const mountChat = (root: HTMLElement): void => {
     const body = scroll
       .querySelector(`.msg[data-index="${index}"]`)
       ?.querySelector<HTMLElement>('.msg-body');
-    if (body) body.innerHTML = '<em>Thinking…</em>';
+    if (body) body.innerHTML = chatCfg.modelThinking ? '<em>Thinking…</em>' : '<em>Generating…</em>';
     resetLive();
     liveBody = body ?? null;
     chatSend(context, chatCfg.streamReplies, sampling)
@@ -655,6 +659,7 @@ export const mountChat = (root: HTMLElement): void => {
           notifyOnReply: s.notifyOnReply,
           showThinking: s.showThinking,
           thinkingMarkdown: s.thinkingMarkdown,
+          modelThinking: s.modelThinking,
           webSearch: s.webSearch
         };
         syncToggles();

@@ -92,10 +92,10 @@ const startRename = (row: HTMLElement, c: LmChatMeta): void => {
 const askDelete = (btn: HTMLButtonElement, c: LmChatMeta): void => {
   if (!btn.classList.contains('is-armed')) {
     btn.classList.add('is-armed');
-    btn.title = 'Click again to delete';
+    btn.dataset.tip = 'Click again to delete';
     setTimeout(() => {
       btn.classList.remove('is-armed');
-      btn.title = 'Delete';
+      btn.dataset.tip = 'Delete';
     }, 2500);
     return;
   }
@@ -117,12 +117,12 @@ export const refreshSideChats = (): void => {
         row.className = `side-chat${c.id === activeId ? ' is-active' : ''}`;
         row.role = 'button';
         row.tabIndex = 0;
-        row.title = c.title;
+        row.dataset.tip = c.title;
         row.innerHTML =
           `<span class="side-chat-title">${escapeHtml(c.title)}</span>` +
           `<span class="side-chat-acts">` +
-          `<button class="side-chat-act" data-act="rename" type="button" aria-label="Rename" title="Rename">${ICON_EDIT}</button>` +
-          `<button class="side-chat-act" data-act="del" type="button" aria-label="Delete" title="Delete">${ICON_TRASH}</button>` +
+          `<button class="side-chat-act" data-act="rename" type="button" aria-label="Rename" data-tip="Rename">${ICON_EDIT}</button>` +
+          `<button class="side-chat-act" data-act="del" type="button" aria-label="Delete" data-tip="Delete">${ICON_TRASH}</button>` +
           `</span>` +
           `<span class="side-chat-day">${fmtDay(c.updated)}</span>`;
         row.addEventListener('click', (e) => {

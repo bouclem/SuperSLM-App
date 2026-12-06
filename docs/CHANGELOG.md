@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.6 - 2026-12-06
+
+- Custom themed tooltips replace the native Windows/browser tooltip on hoverable controls and text, with keyboard-focus support and reduced-motion-friendly transitions
+- The chat brain toggle now controls generation itself instead of only hiding or showing reasoning: on by default, persisted, and when off the request sends `reasoning_effort: none` plus `enable_thinking: false` through `chat_template_kwargs` for both llama.cpp and the python backend. Models whose chat templates do not support those switches may ignore them
+- Thinking display remains separate: Settings > General > Chat still controls whether saved reasoning is shown
+- License changed from MIT to Apache-2.0
+
 ## 0.3.5 - 2026-12-03
 
 - Fixed nightly auto-update discovery: nightly release tags are now semver (`v<base>-nightly.<run>`) instead of `nightly-<sha>`, and the updater sets both the electron-updater channel and `allowPrerelease`. Already-published `nightly-<sha>` releases remain invisible to electron-updater; only nightlies produced after this change are detectable. The stable channel still needs a real non-prerelease GitHub release

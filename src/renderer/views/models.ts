@@ -299,7 +299,7 @@ export const mountModels = (root: HTMLElement): void => {
           : `${done}/${total} files — queued`
     );
     row.innerHTML = `
-      <span class="dl-name" title="${escapeHtml(currentDetailId)}">${escapeHtml(currentDetailId)}</span>
+      <span class="dl-name" data-tip="${escapeHtml(currentDetailId)}">${escapeHtml(currentDetailId)}</span>
       <span class="dl-controls">
         <div class="dl-progress"><div class="dl-fill" style="width:${Math.round(ratio)}%"></div><span class="dl-pct">${label}</span></div>
         ${failed ? '<button class="action-btn dl-st-retry" type="button">Retry missing</button>' : ''}
@@ -363,7 +363,7 @@ export const mountModels = (root: HTMLElement): void => {
       <button class="detail-back" id="detail-back" type="button">← Back to list</button>
       <h2 class="page-title detail-title">
         ${escapeHtml(d.id)}
-        <button class="icon-btn detail-copy" id="detail-copy" type="button" aria-label="Copy model name" title="Copy model name">${ICON_COPY}</button>
+        <button class="icon-btn detail-copy" id="detail-copy" type="button" aria-label="Copy model name" data-tip="Copy model name">${ICON_COPY}</button>
       </h2>
       <div class="about-list">
         <div class="about-row"><dt>Author</dt><dd>${escapeHtml(d.author)}</dd></div>
@@ -381,7 +381,7 @@ export const mountModels = (root: HTMLElement): void => {
             return `
             <li class="dl-row" data-file="${escapeHtml(f.name)}" data-repo="${escapeHtml(f.repo)}">
               ${q ? `<span class="dl-quant">${escapeHtml(q)}</span>` : ''}
-              <span class="dl-name" title="${escapeHtml(f.repo === d.id ? f.name : `${f.repo}/${f.name}`)}">${escapeHtml(f.name)}</span>
+              <span class="dl-name" data-tip="${escapeHtml(f.repo === d.id ? f.name : `${f.repo}/${f.name}`)}">${escapeHtml(f.name)}</span>
               <span class="dl-size">${fmtBytes(f.size)}</span>
               ${
                 isDownloaded(f.name)
@@ -396,7 +396,7 @@ export const mountModels = (root: HTMLElement): void => {
         <ul class="dl-list">
           <li class="dl-row dl-st-row">
             <span class="dl-quant">ST</span>
-            <span class="dl-name" title="${escapeHtml(d.id)}">${escapeHtml(d.id)} — ${d.safetensors.files.length} files</span>
+            <span class="dl-name" data-tip="${escapeHtml(d.id)}">${escapeHtml(d.id)} — ${d.safetensors.files.length} files</span>
             <span class="dl-size">${fmtBytes(d.safetensors.totalSize)}</span>
             ${
               downloaded.has(d.id)

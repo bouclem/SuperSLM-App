@@ -5,6 +5,7 @@ import { byId } from './core/dom';
 import { fillIcons } from './core/icons';
 import { initTabs } from './core/tabs';
 import { applyFontScale, applyTheme, initTheme } from './core/theme';
+import { initTooltips } from './core/tooltip';
 import { initUpdateBanner } from './core/updates';
 import { mountChat } from './views/chat';
 import { mountExport } from './views/export';
@@ -25,6 +26,7 @@ mountSettings(byId('tab-settings'));
 initTabs();
 initTheme();
 fillIcons(document.body);
+initTooltips();
 initSideChats();
 initUpdateBanner();
 

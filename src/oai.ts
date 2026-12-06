@@ -105,7 +105,8 @@ export class OaiClient {
   chatCompletion = async (
     messages: ChatMessage[],
     onChunk?: (chunk: ChatChunk) => void,
-    sampling?: SamplingParams
+    sampling?: SamplingParams,
+    thinkingEnabled = true
   ): Promise<{ content: string; thinking?: string; tokens?: number; stopped?: boolean }> => {
     const stream = typeof onChunk === 'function';
     const msgs = sampling?.systemPrompt
@@ -131,6 +132,12 @@ export class OaiClient {
           ...(sampling?.temperature !== undefined ? { temperature: sampling.temperature } : {}),
           ...(sampling?.topP !== undefined ? { top_p: sampling.topP } : {}),
           ...(sampling?.topK !== undefined ? { top_k: sampling.topK } : {}),
+          ...(thinkingEnabled
+            ? {}
+            : {
+                reasoning_effort: 'none',
+                chat_template_kwargs: { enable_thinking: false }
+              }),
           ...(stream ? { stream_options: { include_usage: true } } : {})
         })
       });

@@ -70,11 +70,11 @@ def load_model(model_dir: str, trust_remote_code: bool) -> None:
         state["status"] = "error"
 
 
-def build_prompt(messages) -> str:
+def build_prompt(messages, template_kwargs) -> str:
     tokenizer = state["tokenizer"]
     try:
         return tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True
+            messages, tokenize=False, add_generation_prompt=True, **template_kwargs
         )
     except Exception:
         # no chat template — crude but predictable fallback
@@ -85,11 +85,11 @@ def build_prompt(messages) -> str:
         return "\n".join(parts)
 
 
-def generate(messages, sampling, stream_on):
+def generate(messages, sampling, stream_on, template_kwargs):
     """Run generation. Returns (text, tokens) or streams SSE-shaped dicts."""
     model = state["model"]
     tokenizer = state["tokenizer"]
-    prompt = build_prompt(messages)
+    prompt = build_prompt(messages, template_kwargs)
     inputs = tokenizer(prompt, return_tensors="pt").to(state["device"])
     prompt_len = inputs["input_ids"].shape[1]
     budget = max(1, sampling.get("ctx_size", 4096) - prompt_len - 1)
@@ -184,12 +184,15 @@ class Handler(BaseHTTPRequestHandler):
             "top_k": body.get("top_k"),
             "ctx_size": self.server.ctx_size,
         }
+        template_kwargs = body.get("chat_template_kwargs")
+        if not isinstance(template_kwargs, dict):
+            template_kwargs = {}
 
         with gen_lock:
             gen_abort.clear()
             try:
                 if not stream_on:
-                    text, tokens = generate(messages, sampling, False)
+                    text, tokens = generate(messages, sampling, False, template_kwargs)
                     self._send_json(
                         200,
                         {
@@ -204,7 +207,7 @@ class Handler(BaseHTTPRequestHandler):
                         },
                     )
                 else:
-                    self._stream(messages, sampling)
+                    self._stream(messages, sampling, template_kwargs)
             except BrokenPipeError:
                 gen_abort.set()  # client went away — drop the rest silently
             except Exception as exc:
@@ -213,14 +216,14 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
 
-    def _stream(self, messages, sampling):
+    def _stream(self, messages, sampling, template_kwargs):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "close")
         self.end_headers()
 
-        streamer, _ = generate(messages, sampling, True)
+        streamer, _ = generate(messages, sampling, True, template_kwargs)
         try:
             for piece in streamer:
                 if gen_abort.is_set():

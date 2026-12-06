@@ -16,6 +16,7 @@ interface LmSettings {
   streamReplies: boolean;
   showThinking: boolean;
   thinkingMarkdown: boolean;
+  modelThinking: boolean;
   webSearch: boolean;
   notifyOnReply: boolean;
   contextMessages: number;

@@ -842,7 +842,8 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
     const first = await completion(
       msgs,
       gate ? (chunk) => gate.feed(chunk) : onChunk,
-      samplingClean
+      samplingClean,
+      settings.modelThinking
     );
     let { content, thinking, tokens, stopped } = first;
     const query = settings.webSearch && !stopped ? parseSearchRequest(first.content) : null;
@@ -870,7 +871,8 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
           { role: 'user', content: formatSearchResults(query, results, searchError) }
         ],
         onChunk,
-        followupSampling
+        followupSampling,
+        settings.modelThinking
       );
       content = second.content;
       thinking = [first.thinking, second.thinking]
