@@ -86,7 +86,7 @@ def build_prompt(messages, template_kwargs) -> str:
 
 
 def generate(messages, sampling, stream_on, template_kwargs):
-    """Run generation. Returns (text, tokens) or streams SSE-shaped dicts."""
+    """Run generation. Returns text/streamer, token count, and prompt length."""
     model = state["model"]
     tokenizer = state["tokenizer"]
     prompt = build_prompt(messages, template_kwargs)
@@ -109,7 +109,7 @@ def generate(messages, sampling, stream_on, template_kwargs):
         with torch.inference_mode():
             out = model.generate(**inputs, **gen_kwargs)
         new_tokens = out[0][prompt_len:]
-        return tokenizer.decode(new_tokens, skip_special_tokens=True), len(new_tokens)
+        return tokenizer.decode(new_tokens, skip_special_tokens=True), len(new_tokens), prompt_len
 
     streamer = TextIteratorStreamer(
         tokenizer, skip_prompt=True, skip_special_tokens=True
@@ -123,7 +123,7 @@ def generate(messages, sampling, stream_on, template_kwargs):
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
-    return streamer, None
+    return streamer, None, prompt_len
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -192,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
             gen_abort.clear()
             try:
                 if not stream_on:
-                    text, tokens = generate(messages, sampling, False, template_kwargs)
+                    text, tokens, prompt_tokens = generate(messages, sampling, False, template_kwargs)
                     self._send_json(
                         200,
                         {
@@ -203,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "finish_reason": "stop",
                                 }
                             ],
-                            "usage": {"completion_tokens": tokens},
+                            "usage": {"completion_tokens": tokens, "prompt_tokens": prompt_tokens},
                         },
                     )
                 else:
@@ -223,7 +223,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
 
-        streamer, _ = generate(messages, sampling, True, template_kwargs)
+        streamer, _, prompt_tokens = generate(messages, sampling, True, template_kwargs)
         try:
             for piece in streamer:
                 if gen_abort.is_set():
@@ -233,9 +233,10 @@ class Handler(BaseHTTPRequestHandler):
                 chunk = {"choices": [{"delta": {"content": piece}}]}
                 self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
                 self.wfile.flush()
-            # streamer pieces are text chunks, not tokens — no exact count is
-            # available in streaming mode, so usage is omitted (the app falls
-            # back to an approximate count and labels it as such)
+            # streamer pieces are text chunks, not tokens — only the prompt
+            # count is exact in streaming mode
+            usage = {"choices": [], "usage": {"prompt_tokens": prompt_tokens}}
+            self.wfile.write(f"data: {json.dumps(usage)}\n\n".encode())
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
         except BrokenPipeError:

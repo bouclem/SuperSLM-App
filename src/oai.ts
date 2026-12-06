@@ -78,6 +78,31 @@ class ThinkSplitter {
   }
 }
 
+class ThinkCloseFilter {
+  private buf = '';
+
+  feed(text: string): string {
+    this.buf += text;
+    let out = '';
+    for (;;) {
+      const idx = this.buf.indexOf(THINK_CLOSE);
+      if (idx === -1) break;
+      out += this.buf.slice(0, idx);
+      this.buf = this.buf.slice(idx + THINK_CLOSE.length);
+    }
+    const keep = partialTail(this.buf, THINK_CLOSE);
+    out += this.buf.slice(0, this.buf.length - keep);
+    this.buf = this.buf.slice(this.buf.length - keep);
+    return out;
+  }
+
+  flush(): string {
+    const text = this.buf;
+    this.buf = '';
+    return text;
+  }
+}
+
 export const splitThinking = (text: string): { content: string; thinking: string } => {
   const split = new ThinkSplitter();
   const parts = [...split.feed(text), ...split.flush()];
@@ -107,7 +132,7 @@ export class OaiClient {
     onChunk?: (chunk: ChatChunk) => void,
     sampling?: SamplingParams,
     thinkingEnabled = true
-  ): Promise<{ content: string; thinking?: string; tokens?: number; stopped?: boolean }> => {
+  ): Promise<{ content: string; thinking?: string; tokens?: number; promptTokens?: number; stopped?: boolean }> => {
     const stream = typeof onChunk === 'function';
     const msgs = sampling?.systemPrompt
       ? [{ role: 'system', content: sampling.systemPrompt }, ...messages]
@@ -119,6 +144,7 @@ export class OaiClient {
     let content = '';
     let thinking = '';
     let tokens: number | undefined;
+    let promptTokens: number | undefined;
     let stopped = false;
     try {
       const res = await fetch(`${this.getBase()}/v1/chat/completions`, {
@@ -151,7 +177,7 @@ export class OaiClient {
       if (!stream) {
         const data = (await res.json()) as {
           choices?: { message?: { content?: string; reasoning_content?: string } }[];
-          usage?: { completion_tokens?: number };
+          usage?: { completion_tokens?: number; prompt_tokens?: number };
         };
         const message = data.choices?.[0]?.message;
         content = message?.content ?? '';
@@ -161,15 +187,26 @@ export class OaiClient {
           content = split.content;
           thinking += split.thinking;
         }
+        if (!thinkingEnabled) content = content.replaceAll(THINK_CLOSE, '');
         tokens = data.usage?.completion_tokens;
+        promptTokens = data.usage?.prompt_tokens;
         this.touch();
-        return { content, thinking: thinking || undefined, tokens };
+        return { content, thinking: thinking || undefined, tokens, promptTokens };
       }
 
       if (!res.body) throw new Error('Backend stream has no body');
       const reader = res.body.getReader();
       const dec = new TextDecoder();
       const split = new ThinkSplitter();
+      const closeFilter = thinkingEnabled ? null : new ThinkCloseFilter();
+      const emit = (part: ChatChunk): void => {
+        const text =
+          part.kind === 'content' && closeFilter ? closeFilter.feed(part.text) : part.text;
+        if (!text) return;
+        if (part.kind === 'thinking') thinking += text;
+        else content += text;
+        onChunk({ kind: part.kind, text });
+      };
       let buf = '';
       for (;;) {
         const { done, value } = await reader.read();
@@ -186,7 +223,7 @@ export class OaiClient {
             try {
               const j = JSON.parse(payload) as {
                 choices?: { delta?: { content?: string; reasoning_content?: string } }[];
-                usage?: { completion_tokens?: number };
+                usage?: { completion_tokens?: number; prompt_tokens?: number };
               };
               const delta = j.choices?.[0]?.delta;
               const parts: ChatChunk[] = [];
@@ -196,14 +233,13 @@ export class OaiClient {
               if (delta?.content) {
                 parts.push(...split.feed(delta.content));
               }
-              for (const part of parts) {
-                if (part.kind === 'thinking') thinking += part.text;
-                else content += part.text;
-                onChunk(part);
-              }
+              for (const part of parts) emit(part);
               if (parts.length) this.touch();
               if (typeof j.usage?.completion_tokens === 'number') {
                 tokens = j.usage.completion_tokens;
+              }
+              if (typeof j.usage?.prompt_tokens === 'number') {
+                promptTokens = j.usage.prompt_tokens;
               }
             } catch {
               // partial JSON in a split chunk — skipped, next block completes it
@@ -212,10 +248,11 @@ export class OaiClient {
           cut = buf.indexOf('\n\n');
         }
       }
-      for (const part of split.flush()) {
-        if (part.kind === 'thinking') thinking += part.text;
-        else content += part.text;
-        onChunk(part);
+      for (const part of split.flush()) emit(part);
+      const closeTail = closeFilter?.flush();
+      if (closeTail) {
+        content += closeTail;
+        onChunk({ kind: 'content', text: closeTail });
       }
     } catch (err) {
       if (!ctrl.signal.aborted) throw err;
@@ -224,6 +261,6 @@ export class OaiClient {
       if (this.chatAbort === ctrl) this.chatAbort = null;
     }
     this.touch();
-    return { content, thinking: thinking || undefined, tokens, stopped };
+    return { content, thinking: thinking || undefined, tokens, promptTokens, stopped };
   };
 }

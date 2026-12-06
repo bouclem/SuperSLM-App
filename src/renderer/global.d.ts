@@ -30,6 +30,7 @@ interface LmSettings {
   dateAwareness: boolean;
   updateChannel: LmUpdateChannel;
   skippedUpdate: string;
+  chatProfiles: LmChatProfile[];
 }
 
 type LmUpdateChannel = 'stable' | 'nightly';
@@ -47,6 +48,11 @@ interface LmSampling {
   topP: number;
   topK: number;
   systemPrompt: string;
+}
+
+interface LmChatProfile extends LmSampling {
+  id: string;
+  name: string;
 }
 
 interface LmAppInfo {
@@ -185,6 +191,8 @@ interface LmChatResult {
   tokPerSec?: number;
   approx?: boolean;
   stopped?: boolean;
+  contextTokens?: number;
+  contextApprox?: boolean;
 }
 
 interface LmApi {
@@ -237,6 +245,10 @@ interface LmApi {
   }>;
   chatsRename: (id: string, title: string) => Promise<{ id: string; title: string }>;
   chatsDelete: (id: string) => Promise<void>;
+  chatsExport: (
+    title: string,
+    messages: LmStoredMessage[]
+  ) => Promise<{ path: string } | null>;
   chatSend: (
     messages: LmChatMessage[],
     stream: boolean,

@@ -103,6 +103,11 @@ export const chatsRename = (id: string, title: string): Promise<{ id: string; ti
 
 export const chatsDelete = (id: string): Promise<void> => requireApi().chatsDelete(id);
 
+export const chatsExport = (
+  title: string,
+  messages: LmStoredMessage[]
+): Promise<{ path: string } | null> => requireApi().chatsExport(title, messages);
+
 export const chatSend = (
   messages: LmChatMessage[],
   stream: boolean,

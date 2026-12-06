@@ -5,6 +5,15 @@ import path from 'node:path';
 
 export type ThemeName = 'dark' | 'light' | 'midnight' | 'sand' | 'forest';
 
+export interface LmChatProfile {
+  id: string;
+  name: string;
+  temperature: number;
+  topP: number;
+  topK: number;
+  systemPrompt: string;
+}
+
 export interface LmSettings {
   theme: ThemeName;
   fullscreen: boolean;
@@ -33,6 +42,7 @@ export interface LmSettings {
   dateAwareness: boolean;
   updateChannel: 'stable' | 'nightly';
   skippedUpdate: string;
+  chatProfiles: LmChatProfile[];
 }
 
 export type BackendBuild = 'cpu' | 'vulkan' | 'cuda-12.4' | 'cuda-13.4';
@@ -66,7 +76,8 @@ const DEFAULT_SETTINGS: LmSettings = {
   allowRemoteCode: false,
   dateAwareness: true,
   updateChannel: 'stable',
-  skippedUpdate: ''
+  skippedUpdate: '',
+  chatProfiles: []
 };
 
 const THEME_VALUES: readonly ThemeName[] = ['dark', 'light', 'midnight', 'sand', 'forest'];
@@ -145,7 +156,9 @@ export async function loadSettings(): Promise<LmSettings> {
     if (migrated) {
       await writeFile(settingsPath(), JSON.stringify(data, null, 2) + '\n', 'utf8');
     }
-    return { ...DEFAULT_SETTINGS, ...data } as LmSettings;
+    const merged = { ...DEFAULT_SETTINGS, ...data } as LmSettings;
+    merged.chatProfiles = cleanChatProfiles(merged.chatProfiles);
+    return merged;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
       console.error('Failed to read settings.json, using defaults:', err);
@@ -153,6 +166,47 @@ export async function loadSettings(): Promise<LmSettings> {
     return { ...DEFAULT_SETTINGS };
   }
 }
+
+const cleanChatProfiles = (raw: unknown): LmChatProfile[] => {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: LmChatProfile[] = [];
+  for (const item of raw.slice(0, 30)) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as Record<string, unknown>;
+    if (
+      typeof p.id !== 'string' ||
+      !/^[\w-]{1,48}$/.test(p.id) ||
+      seen.has(p.id) ||
+      typeof p.name !== 'string' ||
+      !p.name.trim() ||
+      typeof p.temperature !== 'number' ||
+      !Number.isFinite(p.temperature) ||
+      p.temperature < 0 ||
+      p.temperature > 2 ||
+      typeof p.topP !== 'number' ||
+      !Number.isFinite(p.topP) ||
+      p.topP < 0 ||
+      p.topP > 1 ||
+      typeof p.topK !== 'number' ||
+      !Number.isInteger(p.topK) ||
+      p.topK < 0 ||
+      p.topK > 500
+    ) {
+      continue;
+    }
+    seen.add(p.id);
+    out.push({
+      id: p.id,
+      name: p.name.trim().slice(0, 60),
+      temperature: p.temperature,
+      topP: p.topP,
+      topK: p.topK,
+      systemPrompt: typeof p.systemPrompt === 'string' ? p.systemPrompt.slice(0, 4000) : ''
+    });
+  }
+  return out;
+};
 
 export async function patchSettings(
   patch: Partial<LmSettings>
@@ -250,6 +304,7 @@ export async function patchSettings(
   if (typeof patch.skippedUpdate === 'string' && patch.skippedUpdate.length < 128) {
     next.skippedUpdate = patch.skippedUpdate;
   }
+  if (Array.isArray(patch.chatProfiles)) next.chatProfiles = cleanChatProfiles(patch.chatProfiles);
   await ensureStorage();
   const out = { ...next, settingsVersion: SETTINGS_VERSION };
   await writeFile(settingsPath(), JSON.stringify(out, null, 2) + '\n', 'utf8');

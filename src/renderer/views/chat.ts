@@ -1,6 +1,7 @@
 import {
   chatSend,
   chatStop,
+  chatsExport,
   chatsLoad,
   chatsSave,
   getSettings,
@@ -33,6 +34,7 @@ const ICON_RETRY = icon('retry');
 const ICON_EDIT = icon('edit');
 const ICON_CHECK = icon('check');
 const ICON_TUNE = icon('tune');
+const ICON_EXPORT = icon('export');
 
 const DEFAULT_SAMPLING: LmSampling = {
   temperature: 0.8,
@@ -128,6 +130,7 @@ export const mountChat = (root: HTMLElement): void => {
       <div class="chat-main">
         <div class="chat-top">
           <div id="chat-model-sel"></div>
+          <button class="icon-btn" id="chat-export" type="button" aria-label="Export chat" data-tip="Export chat">${ICON_EXPORT}</button>
           <button class="icon-btn" id="chat-params" type="button" aria-label="Chat settings" data-tip="Chat settings">${ICON_TUNE}</button>
         </div>
         <div class="chat-scroll" id="chat-scroll">
@@ -148,6 +151,23 @@ export const mountChat = (root: HTMLElement): void => {
       </div>
       <aside class="chat-side" id="chat-side" hidden>
         <h3 class="chat-side-title">This chat</h3>
+        <div class="chat-context" id="chat-context" data-tip="Estimated tokens in the next request">
+          <div class="chat-context-head">
+            <span>Context</span>
+            <span id="chat-context-text">~0 / 4096</span>
+          </div>
+          <div class="chat-context-bar"><span id="chat-context-fill"></span></div>
+        </div>
+        <div class="chat-profile">
+          <span>Profile</span>
+          <div id="cs-profile-sel"></div>
+          <input id="cs-profile-name" type="text" maxlength="60" placeholder="New profile name…" />
+          <div class="chat-profile-btns">
+            <button class="action-btn" id="cs-profile-save" type="button">Save</button>
+            <button class="action-btn" id="cs-profile-delete" type="button" disabled>Delete</button>
+          </div>
+          <small>Applying a profile copies its values into this chat.</small>
+        </div>
         <label class="chat-side-row">
           <span>Temperature</span>
           <input type="number" id="cs-temp" min="0" max="2" step="0.05" />
@@ -190,9 +210,14 @@ export const mountChat = (root: HTMLElement): void => {
     showThinking: true,
     thinkingMarkdown: false,
     modelThinking: true,
-    webSearch: false
+    webSearch: false,
+    contextMessages: 20,
+    ctxSize: 4096,
+    dateAwareness: true
   };
   let sampling: LmSampling = { ...DEFAULT_SAMPLING };
+  let chatProfiles: LmChatProfile[] = [];
+  let measuredContext: { tokens: number; approximate: boolean; key: string } | null = null;
   let chatTitleOverride: string | null = null;
 
   const side = byId('chat-side');
@@ -203,6 +228,83 @@ export const mountChat = (root: HTMLElement): void => {
   const sysIn = byId('cs-sys') as HTMLTextAreaElement;
   const thinkToggle = byId('chat-toggle-think') as HTMLButtonElement;
   const searchToggle = byId('chat-toggle-search') as HTMLButtonElement;
+  const exportBtn = byId('chat-export') as HTMLButtonElement;
+  const contextEl = byId('chat-context');
+  const contextText = byId('chat-context-text');
+  const contextFill = byId('chat-context-fill');
+  const profileSel = mountSelect(byId('cs-profile-sel'), 'Default');
+  const profileName = byId('cs-profile-name') as HTMLInputElement;
+  const profileSave = byId('cs-profile-save') as HTMLButtonElement;
+  const profileDelete = byId('cs-profile-delete') as HTMLButtonElement;
+
+  const sameSampling = (a: LmSampling, b: LmSampling): boolean =>
+    a.temperature === b.temperature &&
+    a.topP === b.topP &&
+    a.topK === b.topK &&
+    a.systemPrompt === b.systemPrompt;
+
+  const conversationKey = (): string =>
+    JSON.stringify({
+      sampling,
+      messages: history.map((m) => [m.role, m.vi, m.versions[m.vi]])
+    });
+
+  const estimateContextTokens = (): number => {
+    const messages = history.map(toFlat).slice(-chatCfg.contextMessages);
+    let chars = sampling.systemPrompt.length;
+    let overhead = 24 + messages.length * 4;
+    for (const m of messages) chars += m.content.length;
+    const draft = input.value.trim();
+    if (draft) {
+      chars += draft.length;
+      overhead += 4;
+    }
+    if (chatCfg.webSearch) overhead += 80;
+    if (chatCfg.dateAwareness) overhead += 35;
+    return Math.ceil(chars / 4) + overhead;
+  };
+
+  const updateContextUsage = (): void => {
+    const key = conversationKey();
+    const measured =
+      !input.value.trim() && measuredContext?.key === key ? measuredContext : null;
+    const used = measured?.tokens ?? estimateContextTokens();
+    const approximate = measured ? measured.approximate : true;
+    const limit = Math.max(1, chatCfg.ctxSize);
+    const pct = (used / limit) * 100;
+    contextText.textContent = `${approximate ? '~' : ''}${used} / ${chatCfg.ctxSize}`;
+    contextFill.style.width = `${Math.min(100, pct)}%`;
+    contextEl.classList.toggle('is-warn', pct >= 75 && pct < 100);
+    contextEl.classList.toggle('is-over', pct >= 100);
+    contextEl.dataset.tip = measured
+      ? 'Backend-measured prompt plus generated tokens'
+      : 'Estimated tokens in the next request';
+  };
+
+  const noteMeasuredContext = (res: LmChatResult): void => {
+    measuredContext =
+      typeof res.contextTokens === 'number'
+        ? {
+            tokens: res.contextTokens,
+            approximate: res.contextApprox !== false,
+            key: conversationKey()
+          }
+        : null;
+  };
+
+  const syncProfileSelect = (): void => {
+    const matching = chatProfiles.find((p) => sameSampling(p, sampling));
+    const value = sameSampling(sampling, DEFAULT_SAMPLING)
+      ? 'default'
+      : (matching?.id ?? 'custom');
+    profileSel.setOptions([
+      { value: 'default', label: 'Default' },
+      { value: 'custom', label: 'Custom' },
+      ...chatProfiles.map((p) => ({ value: p.id, label: p.name }))
+    ]);
+    profileSel.setValue(value);
+    profileDelete.disabled = value === 'default' || value === 'custom';
+  };
 
   const syncToggles = (): void => {
     thinkToggle.classList.toggle('is-on', chatCfg.modelThinking);
@@ -223,9 +325,11 @@ export const mountChat = (root: HTMLElement): void => {
       const on = !chatCfg[key];
       chatCfg[key] = on;
       syncToggles();
+      updateContextUsage();
       patchSettings({ [key]: on }).catch((err: unknown) => {
         chatCfg[key] = !on;
         syncToggles();
+        updateContextUsage();
         console.error(`Failed to save ${errorLabel}:`, err);
       });
     });
@@ -245,6 +349,106 @@ export const mountChat = (root: HTMLElement): void => {
     topKIn.value = String(sampling.topK);
     sysIn.value = sampling.systemPrompt;
   };
+
+  profileSel.onChange((value) => {
+    if (value === 'custom') return;
+    const profile = value === 'default' ? null : chatProfiles.find((p) => p.id === value);
+    const next: LmSampling = value === 'default'
+      ? { ...DEFAULT_SAMPLING }
+      : profile
+        ? {
+            temperature: profile.temperature,
+            topP: profile.topP,
+            topK: profile.topK,
+            systemPrompt: profile.systemPrompt
+          }
+        : { ...sampling };
+    profileName.value = profile?.name ?? '';
+    if (sameSampling(sampling, next)) return;
+    sampling = next;
+    fillPanel();
+    if (history.length) save();
+    syncProfileSelect();
+    updateContextUsage();
+  });
+
+  const saveProfile = (): void => {
+    const name = profileName.value.trim().slice(0, 60);
+    if (!name) {
+      profileName.focus();
+      return;
+    }
+    const existing = chatProfiles.find((p) => p.name.toLowerCase() === name.toLowerCase());
+    const profile: LmChatProfile = {
+      id: existing?.id ?? `p${Date.now().toString(36)}`,
+      name,
+      ...sampling
+    };
+    const next = existing
+      ? chatProfiles.map((p) => (p.id === existing.id ? profile : p))
+      : [...chatProfiles, profile];
+    profileSave.disabled = true;
+    void patchSettings({ chatProfiles: next })
+      .then((s) => {
+        chatProfiles = s.chatProfiles;
+        syncProfileSelect();
+      })
+      .catch((err: unknown) => reportDebug('chat.profileSave', err))
+      .finally(() => {
+        profileSave.disabled = false;
+      });
+  };
+
+  profileSave.addEventListener('click', saveProfile);
+  profileName.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') saveProfile();
+  });
+
+  let deleteArmTimer: number | null = null;
+  const resetProfileDelete = (): void => {
+    if (deleteArmTimer !== null) {
+      clearTimeout(deleteArmTimer);
+      deleteArmTimer = null;
+    }
+    profileDelete.textContent = 'Delete';
+  };
+
+  profileDelete.addEventListener('click', () => {
+    const id = profileSel.getValue();
+    if (!id || id === 'default' || id === 'custom') return;
+    if (deleteArmTimer === null) {
+      profileDelete.textContent = 'Sure?';
+      deleteArmTimer = window.setTimeout(resetProfileDelete, 2500);
+      return;
+    }
+    resetProfileDelete();
+    const next = chatProfiles.filter((p) => p.id !== id);
+    void patchSettings({ chatProfiles: next })
+      .then((s) => {
+        chatProfiles = s.chatProfiles;
+        profileName.value = '';
+        syncProfileSelect();
+      })
+      .catch((err: unknown) => reportDebug('chat.profileDelete', err));
+  });
+
+  exportBtn.disabled = true;
+  exportBtn.addEventListener('click', () => {
+    if (!history.length) return;
+    exportBtn.disabled = true;
+    void chatsExport(chatTitleOverride ?? chatTitle(history), history.map(toStored))
+      .then((res) => {
+        if (!res) return;
+        exportBtn.innerHTML = ICON_CHECK;
+        setTimeout(() => {
+          exportBtn.innerHTML = ICON_EXPORT;
+        }, 1200);
+      })
+      .catch((err: unknown) => reportDebug('chat.export', err))
+      .finally(() => {
+        exportBtn.disabled = !history.length;
+      });
+  });
 
   const setBusy = (on: boolean): void => {
     pending = on;
@@ -401,6 +605,8 @@ export const mountChat = (root: HTMLElement): void => {
       sampling[key] = key === 'topK' ? Math.round(n) : n;
       el.value = String(sampling[key]);
       if (history.length) save();
+      syncProfileSelect();
+      updateContextUsage();
     });
   };
   bindNum(tempIn, 'temperature', 0, 2);
@@ -409,6 +615,8 @@ export const mountChat = (root: HTMLElement): void => {
   sysIn.addEventListener('change', () => {
     sampling.systemPrompt = sysIn.value;
     if (history.length) save();
+    syncProfileSelect();
+    updateContextUsage();
   });
 
   const addMsg = (kind: string, html: string): HTMLElement => {
@@ -465,6 +673,7 @@ export const mountChat = (root: HTMLElement): void => {
 
   const renderAll = (toBottom = true, animateLast = false): void => {
     const atBottom = nearBottom();
+    exportBtn.disabled = !history.length;
     scroll.innerHTML = '';
     if (!history.length) {
       const p = document.createElement('p');
@@ -473,11 +682,13 @@ export const mountChat = (root: HTMLElement): void => {
       p.textContent = 'Pick a model above, then send a message.';
       scroll.appendChild(p);
       empty = p;
+      updateContextUsage();
       return;
     }
     history.forEach((m, i) => scroll.appendChild(msgEl(m, i)));
     if (animateLast) scroll.lastElementChild?.classList.add('msg-in');
     renderMath(scroll);
+    updateContextUsage();
     if (toBottom || atBottom) scrollToBottom();
   };
 
@@ -511,6 +722,7 @@ export const mountChat = (root: HTMLElement): void => {
           ts: Date.now(),
           stats: [{ tps: res.tokPerSec, approx: res.approx }]
         });
+        noteMeasuredContext(res);
         renderAll(true, true);
         save();
         if (!res.stopped) notifyReply(res.content);
@@ -660,9 +872,15 @@ export const mountChat = (root: HTMLElement): void => {
           showThinking: s.showThinking,
           thinkingMarkdown: s.thinkingMarkdown,
           modelThinking: s.modelThinking,
-          webSearch: s.webSearch
+          webSearch: s.webSearch,
+          contextMessages: s.contextMessages,
+          ctxSize: s.ctxSize,
+          dateAwareness: s.dateAwareness
         };
+        chatProfiles = s.chatProfiles;
         syncToggles();
+        syncProfileSelect();
+        updateContextUsage();
         if (!pending && history.length) renderAll(false);
         modelSel.setOptions([
           ...s.localFiles
@@ -691,7 +909,9 @@ export const mountChat = (root: HTMLElement): void => {
         chatId = id;
         chatTitleOverride = chat.title;
         sampling = { ...DEFAULT_SAMPLING, ...chat.sampling };
+        measuredContext = null;
         fillPanel();
+        syncProfileSelect();
         history = chat.messages.map(toUIMsg);
         renderAll();
       })
@@ -707,7 +927,9 @@ export const mountChat = (root: HTMLElement): void => {
     chatId = newChatId();
     chatTitleOverride = null;
     sampling = { ...DEFAULT_SAMPLING };
+    measuredContext = null;
     fillPanel();
+    syncProfileSelect();
     setActiveSideChat(chatId);
     refreshSideChats();
     renderAll();
@@ -743,8 +965,12 @@ export const mountChat = (root: HTMLElement): void => {
     editAt(index);
   });
 
+  input.addEventListener('input', updateContextUsage);
+
   refreshModels();
   fillPanel();
+  syncProfileSelect();
+  updateContextUsage();
   onTabOpen('chat', () => {
     refreshModels();
     refreshSideChats();

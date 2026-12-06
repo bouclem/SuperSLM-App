@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.7 - 2026-12-06
+
+- Fixed thinking-disabled replies leaking orphaned `</think>` artifacts from reasoning-trained models (notably LFM3): stray closing tags are filtered in streamed and non-streamed replies while proper leading reasoning blocks remain separated
+- Fixed web search breaking when a model emits a valid search request then incorrectly continues answering: the malformed first attempt is suppressed, the search still runs, and the follow-up receives a clean canonical request
+- Fixed web search forcing streaming internally even when "Stream replies" was off
+- Context usage meter in the "This chat" panel: estimated live as you type (`~`), then corrected from backend-reported prompt usage after each reply — both backends now report `prompt_tokens` (exact for llama.cpp and the python backend, prompt-only in python streaming)
+- Export chat: a header button saves the conversation as a Markdown file through a save dialog, with thinking sections included as collapsed `<details>` blocks
+- Chat profiles: reusable presets for temperature / top-p / top-k / system prompt, saved in settings. The panel offers built-in Default and Custom plus your saved profiles — applying one copies its values into the chat (chats keep their own copy), and custom profiles can be saved, overwritten by name, and deleted (two-click confirm)
+
 ## 0.3.6 - 2026-12-06
 
 - Custom themed tooltips replace the native Windows/browser tooltip on hoverable controls and text, with keyboard-focus support and reduced-motion-friendly transitions

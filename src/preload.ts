@@ -43,6 +43,8 @@ contextBridge.exposeInMainWorld('lmsuperapp', {
   chatsRename: (id: string, title: string): Promise<unknown> =>
     ipcRenderer.invoke('chats:rename', id, title),
   chatsDelete: (id: string): Promise<unknown> => ipcRenderer.invoke('chats:delete', id),
+  chatsExport: (title: string, messages: unknown): Promise<unknown> =>
+    ipcRenderer.invoke('chats:export', title, messages),
   getBackendStatus: (): Promise<unknown> => ipcRenderer.invoke('backend:status'),
   startBackend: (modelPath: string): Promise<unknown> =>
     ipcRenderer.invoke('backend:start', modelPath),

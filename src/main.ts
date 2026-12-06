@@ -748,24 +748,33 @@ const WEB_SEARCH_INSTRUCTION =
 const SEARCH_GATE_MAX_LEN = 320;
 
 const createSearchRequestGate = (
-  onChunk?: (chunk: ChatChunk) => void
-): { feed: (chunk: ChatChunk) => void; finish: (discardBuffer: boolean) => void } => {
+  onChunk: (chunk: ChatChunk) => void
+): {
+  feed: (chunk: ChatChunk) => void;
+  finish: (discardBuffer: boolean) => void;
+  query: () => string | null;
+} => {
   let buffer = '';
   let forwarding = false;
+  let matchedQuery: string | null = null;
   return {
     feed(chunk) {
-      if (!onChunk) return;
+      if (matchedQuery) return;
       if (chunk.kind !== 'content' || forwarding) {
         onChunk(chunk);
         return;
       }
       buffer += chunk.text;
+      const query = parseSearchRequest(buffer);
+      if (query) {
+        matchedQuery = query;
+        buffer = '';
+        return;
+      }
       const lead = buffer.trimStart().toLowerCase();
-      const exact = /^\s*<search>[\s\S]*<\/search>\s*$/i.test(buffer);
       const maybeSearch =
         '<search>'.startsWith(lead) ||
-        (lead.startsWith('<search>') && !lead.includes('</search>')) ||
-        exact;
+        (lead.startsWith('<search>') && !lead.includes('</search>'));
       if (maybeSearch && buffer.length <= SEARCH_GATE_MAX_LEN) return;
       forwarding = true;
       const text = buffer;
@@ -773,13 +782,13 @@ const createSearchRequestGate = (
       if (text) onChunk({ kind: 'content', text });
     },
     finish(discardBuffer) {
-      if (!onChunk) return;
       if (!discardBuffer && !forwarding && buffer) {
         onChunk({ kind: 'content', text: buffer });
       }
       buffer = '';
       forwarding = true;
-    }
+    },
+    query: () => matchedQuery
   };
 };
 
@@ -838,7 +847,7 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
   chatInFlight += 1;
   try {
     const t0 = Date.now();
-    const gate = settings.webSearch ? createSearchRequestGate(onChunk) : null;
+    const gate = settings.webSearch && onChunk ? createSearchRequestGate(onChunk) : null;
     const first = await completion(
       msgs,
       gate ? (chunk) => gate.feed(chunk) : onChunk,
@@ -846,7 +855,11 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
       settings.modelThinking
     );
     let { content, thinking, tokens, stopped } = first;
-    const query = settings.webSearch && !stopped ? parseSearchRequest(first.content) : null;
+    let visibleCompletionTokens = first.tokens;
+    const query =
+      settings.webSearch && !stopped
+        ? (gate?.query() ?? parseSearchRequest(first.content))
+        : null;
     gate?.finish(query !== null || stopped === true);
 
     if (query) {
@@ -867,7 +880,7 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
       const second = await completion(
         [
           ...msgs,
-          { role: 'assistant', content: first.content },
+          { role: 'assistant', content: `<search>${query}</search>` },
           { role: 'user', content: formatSearchResults(query, results, searchError) }
         ],
         onChunk,
@@ -875,6 +888,7 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
         settings.modelThinking
       );
       content = second.content;
+      visibleCompletionTokens = second.tokens;
       thinking = [first.thinking, second.thinking]
         .filter((t): t is string => Boolean(t))
         .join('\n\n') || undefined;
@@ -889,7 +903,13 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
     const approx = tokens === undefined;
     const n = tokens ?? Math.max(1, Math.round(content.length / 4));
     const tokPerSec = secs > 0.05 ? Math.round((n / secs) * 10) / 10 : undefined;
-    return { content, thinking, tokPerSec, approx, stopped };
+    const contextTokens =
+      typeof first.promptTokens === 'number'
+        ? first.promptTokens + (visibleCompletionTokens ?? Math.max(1, Math.round(content.length / 4)))
+        : undefined;
+    const contextApprox =
+      contextTokens !== undefined ? typeof visibleCompletionTokens !== 'number' : undefined;
+    return { content, thinking, tokPerSec, approx, stopped, contextTokens, contextApprox };
   } finally {
     chatInFlight -= 1;
   }
@@ -950,6 +970,53 @@ const cleanMsgs = (messages: unknown): StoredMessage[] =>
         }))
         .slice(-100)
     : [];
+
+const exportTitle = (title: unknown): string =>
+  typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : 'Chat';
+
+const chatExportMarkdown = (title: string, messages: StoredMessage[]): string => {
+  const safeTitle = title.replace(/[\r\n]+/g, ' ').trim() || 'Chat';
+  const out = [
+    `# ${safeTitle}`,
+    '',
+    `_Exported from LM SuperApp on ${new Date().toISOString()}._`
+  ];
+  for (const m of messages) {
+    const role = m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : 'System';
+    const thinking = m.thinking?.[m.vi ?? 0];
+    out.push('', `## ${role}`, '');
+    if (thinking) {
+      out.push('<details>', '<summary>Thought process</summary>', '', thinking.trim(), '', '</details>', '');
+    }
+    if (m.content.trim()) out.push(m.content.trim());
+  }
+  return out.join('\n').trimEnd() + '\n';
+};
+
+const exportFileName = (title: string): string => {
+  const base = title
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .slice(0, 60);
+  return `${base || 'chat'}.md`;
+};
+
+ipcMain.handle('chats:export', async (event, title: unknown, messages: unknown) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return null;
+  const cleaned = cleanMsgs(messages);
+  if (!cleaned.length) throw new Error('Nothing to export');
+  const name = exportTitle(title);
+  const res = await dialog.showSaveDialog(win, {
+    title: 'Export chat',
+    defaultPath: exportFileName(name),
+    filters: [{ name: 'Markdown', extensions: ['md'] }]
+  });
+  if (res.canceled || !res.filePath) return null;
+  await writeFile(res.filePath, chatExportMarkdown(name, cleaned), 'utf8');
+  return { path: res.filePath };
+});
 
 ipcMain.handle('chats:list', async () => {
   try {

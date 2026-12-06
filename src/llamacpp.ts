@@ -218,7 +218,7 @@ export const chatCompletion = async (
   onChunk?: (chunk: ChatChunk) => void,
   sampling?: SamplingParams,
   thinkingEnabled = true
-): Promise<{ content: string; thinking?: string; tokens?: number; stopped?: boolean }> => {
+): Promise<{ content: string; thinking?: string; tokens?: number; promptTokens?: number; stopped?: boolean }> => {
   if (!proc) throw new Error('BACKEND_DOWN: backend is not running');
   return client.chatCompletion(messages, onChunk, sampling, thinkingEnabled);
 };

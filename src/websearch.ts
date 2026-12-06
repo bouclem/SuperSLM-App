@@ -4,7 +4,7 @@ export interface WebSearchResult {
   snippet: string;
 }
 
-const SEARCH_OPEN_CLOSE_RE = /^\s*<search>([\s\S]{1,240}?)<\/search>\s*$/i;
+const SEARCH_OPEN_CLOSE_RE = /^\s*<search>([\s\S]{1,240}?)<\/search>/i;
 const SEARCH_TIMEOUT_MS = 8000;
 const MAX_QUERY_LEN = 240;
 
