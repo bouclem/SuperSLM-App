@@ -51,6 +51,21 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         run: npx electron-builder --win nsis --publish never
 
+      - name: Verify update metadata assets
+        if: steps.check.outputs.skip != 'true'
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const yml = fs.readFileSync('dist/latest.yml', 'utf8');
+          const urls = [...yml.matchAll(/^\s+- url:\s*(.+?)\s*$/gm)].map((m) => m[1]);
+          if (!urls.length) throw new Error('latest.yml has no file urls');
+          for (const file of urls) {
+            if (/\s/.test(file)) throw new Error(`update asset name contains whitespace: ${file}`);
+            if (!fs.existsSync(`dist/${file}`)) throw new Error(`latest.yml references missing file: ${file}`);
+          }
+          NODE
+
       # TODO(release): code-sign the exe (needs cert secrets), matrix for linux/mac builds,
       #                  upload the raw exe as a workflow artifact too
       - name: Checksums

@@ -4,12 +4,12 @@ A desktop superapp for language models (LMs), built with Electron.
 
 ## Status
 
-v0.3.7 — LM SuperApp. Home dashboard (stat tiles, continue-last-chat tile + recent
+v0.3.8 — LM SuperApp. Home dashboard (stat tiles, continue-last-chat tile + recent
 downloads row — all local state), Models (HF sort + search, detail panel, queued GGUF downloads
 with pause/resume/cancel + sha256 verification to
 `~/.lmsuperapp/models/`, safetensors batch downloads, local .gguf picker), Chat (custom model select,
-chat history in `~/.lmsuperapp/chats/` with rename/delete hover actions,
-per-chat sampling params + system prompt, reusable chat profiles for those
+chat history in `~/.lmsuperapp/chats/` with sidebar text/date search, match snippets,
+and rename/delete hover actions, per-chat sampling params + system prompt, reusable chat profiles for those
 sampling values, a context-usage meter (live estimate corrected by backend
 prompt usage), Markdown export of conversations, streaming replies with a stop
 button and a collapsible model-thinking block, input-row toggles for model thinking
@@ -68,7 +68,8 @@ channel via electron-updater `channel` + `allowPrerelease`. Renderer is modular:
   `window:devtools`,
   `models:list` / `models:detail` / `models:download*` (proxies Hugging Face,
   download queue control, `models:progress` events), `models:delete`
-  (path-validated delete inside the models dir), `backend:*`
+  (path-validated delete inside the models dir), `backend:*`,
+  `chats:list/search/save/load/rename/delete/export`
 - `src/downloads.ts` — download manager: queue, pause/resume/cancel via
   HTTP Range on `.part` files, sha256 verification against HF metadata
 - `src/llamacpp.ts` — llama.cpp backend: locates `llama-server`, spawns it
@@ -118,17 +119,20 @@ channel via electron-updater `channel` + `allowPrerelease`. Renderer is modular:
 ```
 npm install
 npm start    # tsc (main) + tsc typecheck (renderer) + esbuild bundle + electron
-npm run dist # same build, then electron-builder → dist/LM SuperApp Setup <ver>.exe
+npm run dist # same build, then electron-builder → dist/LM-SuperApp-Setup-<ver>.exe
 ```
 
 ## Packaging & nightly
 
 electron-builder (config in `package.json` → `build`) packages `out/`,
 `src/renderer/`, `src/backend/`, `docs/CHANGELOG.md` and the app icon into a
-NSIS installer. `.github/workflows/nightly.yml` runs nightly (cron + manual):
+NSIS installer. The NSIS artifact name is spaceless
+(`LM-SuperApp-Setup-<version>.exe`) so the installer, `latest.yml` and
+manually uploaded GitHub asset names cannot diverge. `.github/workflows/nightly.yml` runs nightly (cron + manual):
 skips when HEAD equals the newest legacy `nightly-*` or semver `v*-nightly.*`
 tag, otherwise versions the build `<package.json version>-nightly.<run-number>`
-(monotonic, so semver update comparison works), builds the `.exe`, generates
+(monotonic, so semver update comparison works), builds the `.exe`, verifies
+that `latest.yml` references existing spaceless assets, generates
 `SHA256SUMS.txt`, and publishes a
 GitHub prerelease tagged `v<package.json version>-nightly.<run-number>` with the exe, checksums, `latest.yml`
 and blockmaps — the yml is what electron-updater reads to discover updates.

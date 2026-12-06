@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.8 - 2026-12-06
+
+- Fixed nightly installer auto-update downloads failing with 404: Windows installer artifacts now use a deterministic spaceless name so the exe, `latest.yml` and GitHub asset names match, and the nightly workflow fails if `latest.yml` references a missing or whitespace-containing asset
+- Fixed llama.cpp updates reappearing after a successful install: current `--version` output (`version: 1.1.1-dev (build 13034, ...)`) is parsed by its real build number instead of misreading semver digits as `b1`, and update availability compares build numbers numerically
+- Chat search in the sidebar: search titles and message text with result snippets, filter by exact chat date, combine both filters, or clear them to show all chats; rename/delete/open actions still work in filtered results
+- `package-lock.json` root metadata is synchronized with the app version/license, and future version instructions require keeping it in sync
+
 ## 0.3.7 - 2026-12-06
 
 - Fixed thinking-disabled replies leaking orphaned `</think>` artifacts from reasoning-trained models (notably LFM3): stray closing tags are filtered in streamed and non-streamed replies while proper leading reasoning blocks remain separated

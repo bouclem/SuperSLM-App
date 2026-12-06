@@ -179,6 +179,11 @@ let latestBackendTag: string | null = null;
 let backendInstalling = false;
 let backendProgressOff: (() => void) | null = null;
 
+const backendBuildNumber = (tag: string | null): number | null => {
+  const match = /^b(\d+)$/.exec(tag ?? '');
+  return match ? Number(match[1]) : null;
+};
+
 const refreshBackendStatus = (): void => {
   getBackendStatus()
     .then((s) => {
@@ -208,8 +213,10 @@ const refreshBackendStatus = (): void => {
       byId('py-error').textContent = s.python.lastError ?? '';
 
       const installBtn = byId('btn-be-install') as HTMLButtonElement;
+      const installedBuild = backendBuildNumber(s.version);
+      const latestBuild = backendBuildNumber(latestBackendTag);
       const update = Boolean(
-        s.binary && s.version && latestBackendTag && s.version !== latestBackendTag
+        s.binary && installedBuild !== null && latestBuild !== null && latestBuild > installedBuild
       );
       installBtn.textContent = !s.binary
         ? 'Install llama.cpp'

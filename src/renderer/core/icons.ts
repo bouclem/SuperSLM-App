@@ -20,6 +20,7 @@ import library from '../icons/library.svg';
 import models from '../icons/models.svg';
 import more from '../icons/more.svg';
 import retry from '../icons/retry.svg';
+import search from '../icons/search.svg';
 import send from '../icons/send.svg';
 import settings from '../icons/settings.svg';
 import stop from '../icons/stop.svg';
@@ -50,6 +51,7 @@ const ICONS: Record<string, string> = {
   models,
   more,
   retry,
+  search,
   send,
   settings,
   stop,

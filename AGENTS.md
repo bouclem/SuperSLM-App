@@ -7,7 +7,8 @@ Guidelines for working on this repository.
 - Versions are feature batches: `0.x.y`, one increment per batch (`0.1.9` → `0.1.10` → `0.2.0` — `.10` comes after `.9`, it is not `0.1.0`).
 - The user lists the version number and its features; implement exactly that set.
 - On every version bump:
-  - `package.json` → `"version"` matches.
+  - Use `npm version X.Y.Z --no-git-tag-version` rather than hand-editing the version; if `package.json` was hand-edited, run `npm install --package-lock-only`.
+  - `package.json` and `package-lock.json` → root `"version"` and `"license"` metadata match.
   - `docs/CHANGELOG.md` → new `## X.Y.Z - <today>` entry at the top, listing every feature/fix the user asked for plus notable technical changes. Keep bullet style short and factual, matching existing entries.
   - `docs/PROJECT.md` → update if architecture, folders, or tooling changed.
 
@@ -23,6 +24,7 @@ Guidelines for working on this repository.
 - `npm run build` = `tsc -p tsconfig.json` (main process) + `tsc -p tsconfig.web.json` (renderer) + esbuild bundle (`--loader:.svg=text`, IIFE, `src/renderer/app.js`).
 - Run the app with `npx electron .` (or `npm start`).
 - `npm run dist` packages a Windows installer via electron-builder (config in `package.json` → `build`, output in `dist/`).
+- Windows NSIS artifact names must stay spaceless (`artifactName` in `package.json`); GitHub rewrites spaces when assets are uploaded manually, which breaks the filename electron-updater reads from `latest.yml`.
 - `.github/workflows/nightly.yml` builds nightly GitHub prereleases (`v<base>-nightly.<run-number>` tag and version — monotonic so semver update comparison works), skipping nights with no new commits. The release tag itself must remain semver; electron-updater ignores non-semver tags such as legacy `nightly-<sha>` before reading `latest.yml`. Each release must carry `latest.yml` + blockmaps or auto-update breaks; stable releases cut by hand need them too (electron-updater reads them, channel switching uses `autoUpdater.channel` + `allowPrerelease` in `src/updater.ts`).
 
 ## Architecture

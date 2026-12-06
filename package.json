@@ -1,6 +1,6 @@
 {
   "name": "lm-superapp",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "description": "LM SuperApp - a desktop home for language models",
   "main": "out/main.js",
   "scripts": {
@@ -49,6 +49,7 @@
       "icon": "icons/icon.ico"
     },
     "nsis": {
+      "artifactName": "LM-SuperApp-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "shortcutName": "LM SuperApp",

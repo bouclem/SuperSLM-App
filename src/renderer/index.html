@@ -69,6 +69,16 @@
         <span data-ico="more"></span>
         <span class="side-chat-title">New chat</span>
       </button>
+      <div class="side-chat-search">
+        <label class="side-chat-searchbox">
+          <span data-ico="search"></span>
+          <input id="side-chat-q" type="search" placeholder="Search chats" aria-label="Search chats" maxlength="200" />
+        </label>
+        <div class="side-chat-filterrow">
+          <input id="side-chat-date" type="date" aria-label="Filter chats by date" data-tip="Filter by date" />
+          <button class="side-chat-clear" id="side-chat-clear" type="button">Clear</button>
+        </div>
+      </div>
       <nav class="side-chats" id="side-chats" aria-label="Conversations"></nav>
 
       <footer class="sidebar-foot">

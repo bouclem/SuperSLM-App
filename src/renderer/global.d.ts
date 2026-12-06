@@ -160,6 +160,11 @@ interface LmChatMeta {
   updated: number;
 }
 
+interface LmChatSearchResult extends LmChatMeta {
+  snippet: string;
+  matches: number;
+}
+
 interface LmLocalModel {
   name: string;
   path: string;
@@ -229,6 +234,7 @@ interface LmApi {
   stopBackend: () => Promise<LmBackendStatus>;
   localModels: () => Promise<LmLocalModel[]>;
   chatsList: () => Promise<LmChatMeta[]>;
+  chatsSearch: (query: string, date: string) => Promise<LmChatSearchResult[]>;
   chatsSave: (
     id: string,
     title: string,

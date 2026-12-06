@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('lmsuperapp', {
   },
   localModels: (): Promise<unknown> => ipcRenderer.invoke('models:local'),
   chatsList: (): Promise<unknown> => ipcRenderer.invoke('chats:list'),
+  chatsSearch: (query: string, date: string): Promise<unknown> =>
+    ipcRenderer.invoke('chats:search', query, date),
   chatsSave: (id: string, title: string, messages: unknown, sampling: unknown): Promise<unknown> =>
     ipcRenderer.invoke('chats:save', id, title, messages, sampling),
   chatsLoad: (id: string): Promise<unknown> => ipcRenderer.invoke('chats:load', id),

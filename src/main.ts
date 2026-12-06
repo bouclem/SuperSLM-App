@@ -1018,7 +1018,14 @@ ipcMain.handle('chats:export', async (event, title: unknown, messages: unknown) 
   return { path: res.filePath };
 });
 
-ipcMain.handle('chats:list', async () => {
+interface StoredChat {
+  id: string;
+  title: string;
+  updated: number;
+  messages: StoredMessage[];
+}
+
+const readStoredChats = async (): Promise<StoredChat[]> => {
   try {
     const files = (await readdir(CHATS_DIR())).filter((f) => f.endsWith('.json'));
     const items = await Promise.all(
@@ -1026,11 +1033,12 @@ ipcMain.handle('chats:list', async () => {
         try {
           const data = JSON.parse(
             await readFile(path.join(CHATS_DIR(), f), 'utf8')
-          ) as { title?: string; updated?: number };
+          ) as { title?: unknown; updated?: unknown; messages?: unknown };
           return {
             id: f.replace(/\.json$/, ''),
-            title: data.title ?? 'Chat',
-            updated: data.updated ?? 0
+            title: typeof data.title === 'string' && data.title.trim() ? data.title : 'Chat',
+            updated: typeof data.updated === 'number' ? data.updated : 0,
+            messages: cleanMsgs(data.messages)
           };
         } catch {
           return null;
@@ -1038,12 +1046,77 @@ ipcMain.handle('chats:list', async () => {
       })
     );
     return items
-      .filter((i): i is { id: string; title: string; updated: number } => i !== null)
-      .sort((a, b) => b.updated - a.updated)
-      .slice(0, 20);
+      .filter((i): i is StoredChat => i !== null)
+      .sort((a, b) => b.updated - a.updated);
   } catch {
     return [];
   }
+};
+
+ipcMain.handle('chats:list', async () =>
+  (await readStoredChats()).slice(0, 20).map((c) => ({
+    id: c.id,
+    title: c.title,
+    updated: c.updated
+  }))
+);
+
+const CHAT_QUERY_MAX = 200;
+const CHAT_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const localDateKey = (ts: number): string => {
+  const d = new Date(ts);
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${month}-${day}`;
+};
+
+const countMatches = (text: string, query: string): number => {
+  let count = 0;
+  let index = 0;
+  while ((index = text.indexOf(query, index)) !== -1) {
+    count += 1;
+    index += query.length;
+  }
+  return count;
+};
+
+const matchSnippet = (text: string, query: string): string => {
+  const index = text.toLowerCase().indexOf(query);
+  if (index < 0) return '';
+  const start = Math.max(0, index - 42);
+  const end = Math.min(text.length, index + query.length + 78);
+  const compact = text.slice(start, end).replace(/\s+/g, ' ').trim();
+  return `${start > 0 ? '…' : ''}${compact}${end < text.length ? '…' : ''}`;
+};
+
+ipcMain.handle('chats:search', async (_e, rawQuery: unknown, rawDate: unknown) => {
+  const query =
+    typeof rawQuery === 'string' ? rawQuery.trim().slice(0, CHAT_QUERY_MAX).toLowerCase() : '';
+  const date = typeof rawDate === 'string' && CHAT_DATE_RE.test(rawDate) ? rawDate : '';
+  const chats = await readStoredChats();
+  return chats
+    .filter((chat) => !date || (chat.updated > 0 && localDateKey(chat.updated) === date))
+    .map((chat) => {
+      let matches = 0;
+      let snippet = '';
+      if (query) {
+        matches = countMatches(chat.title.toLowerCase(), query);
+        for (const message of chat.messages) {
+          const lower = message.content.toLowerCase();
+          matches += countMatches(lower, query);
+          if (!snippet) snippet = matchSnippet(message.content, query);
+        }
+      }
+      return {
+        id: chat.id,
+        title: chat.title,
+        updated: chat.updated,
+        snippet,
+        matches
+      };
+    })
+    .filter((chat) => !query || chat.matches > 0);
 });
 
 ipcMain.handle(

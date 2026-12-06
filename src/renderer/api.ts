@@ -81,6 +81,9 @@ export const localModels = (): Promise<LmLocalModel[]> => requireApi().localMode
 
 export const chatsList = (): Promise<LmChatMeta[]> => requireApi().chatsList();
 
+export const chatsSearch = (query: string, date: string): Promise<LmChatSearchResult[]> =>
+  requireApi().chatsSearch(query, date);
+
 export const chatsSave = (
   id: string,
   title: string,

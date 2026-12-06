@@ -1,4 +1,4 @@
-import { chatsDelete, chatsList, chatsRename } from '../api';
+import { chatsDelete, chatsRename, chatsSearch } from '../api';
 import { byId, escapeHtml } from './dom';
 import { icon } from './icons';
 import { showTab } from './tabs';
@@ -46,11 +46,49 @@ export const setActiveSideChat = (id: string): void => {
   activeId = id;
 };
 
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+let searchSeq = 0;
+
+const searchValues = (): { query: string; date: string } => ({
+  query: byId<HTMLInputElement>('side-chat-q').value.trim(),
+  date: byId<HTMLInputElement>('side-chat-date').value
+});
+
+const syncSearchClear = (): void => {
+  const { query, date } = searchValues();
+  (byId('side-chat-clear') as HTMLButtonElement).disabled = !query && !date;
+};
+
+const queueSearchRefresh = (): void => {
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    searchTimer = null;
+    refreshSideChats();
+  }, 180);
+  syncSearchClear();
+};
+
+const clearSearch = (): void => {
+  byId<HTMLInputElement>('side-chat-q').value = '';
+  byId<HTMLInputElement>('side-chat-date').value = '';
+  syncSearchClear();
+};
+
 export const initSideChats = (): void => {
   byId('side-new-chat').addEventListener('click', () => {
+    clearSearch();
+    refreshSideChats();
     showTab('chat');
     newChatImpl?.();
   });
+  byId<HTMLInputElement>('side-chat-q').addEventListener('input', queueSearchRefresh);
+  byId<HTMLInputElement>('side-chat-date').addEventListener('input', queueSearchRefresh);
+  byId('side-chat-clear').addEventListener('click', () => {
+    clearSearch();
+    refreshSideChats();
+    byId<HTMLInputElement>('side-chat-q').focus();
+  });
+  syncSearchClear();
   refreshSideChats();
 };
 
@@ -109,9 +147,16 @@ const askDelete = (btn: HTMLButtonElement, c: LmChatMeta): void => {
 
 export const refreshSideChats = (): void => {
   const host = byId('side-chats');
-  chatsList()
+  const { query, date } = searchValues();
+  const seq = ++searchSeq;
+  chatsSearch(query, date)
     .then((chats) => {
+      if (seq !== searchSeq) return;
       host.innerHTML = '';
+      if (!chats.length) {
+        host.innerHTML = `<p class="side-chat-empty">${query || date ? 'No chats match.' : 'No chats yet.'}</p>`;
+        return;
+      }
       chats.forEach((c) => {
         const row = document.createElement('div');
         row.className = `side-chat${c.id === activeId ? ' is-active' : ''}`;
@@ -119,7 +164,10 @@ export const refreshSideChats = (): void => {
         row.tabIndex = 0;
         row.dataset.tip = c.title;
         row.innerHTML =
+          `<span class="side-chat-main">` +
           `<span class="side-chat-title">${escapeHtml(c.title)}</span>` +
+          (c.snippet ? `<span class="side-chat-snippet">${escapeHtml(c.snippet)}</span>` : '') +
+          `</span>` +
           `<span class="side-chat-acts">` +
           `<button class="side-chat-act" data-act="rename" type="button" aria-label="Rename" data-tip="Rename">${ICON_EDIT}</button>` +
           `<button class="side-chat-act" data-act="del" type="button" aria-label="Delete" data-tip="Delete">${ICON_TRASH}</button>` +

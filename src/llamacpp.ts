@@ -101,7 +101,15 @@ export const refreshBinaryCache = (): void => {
 
 let versionCache: { bin: string; mtime: number; version: string | null } | null = null;
 
-// e.g. "version: 8249 (a1b2c3d)" -> "b8249" to match release tags
+// llama.cpp has printed both "version: 8249 (hash)" and
+// "version: 1.1.1-dev (build 8249, commit hash)"; release tags use the build number
+const binaryBuildTag = (text: string): string | null => {
+  const build = text.match(/^version:[^\n(]*\(build\s+(\d+)/im);
+  if (build) return `b${build[1]}`;
+  const legacy = text.match(/^version:\s*(\d+)\s*(?:\(|\r?$)/im);
+  return legacy ? `b${legacy[1]}` : null;
+};
+
 const binaryVersion = (bin: string): string | null => {
   let mtime = 0;
   try {
@@ -116,8 +124,7 @@ const binaryVersion = (bin: string): string | null => {
   try {
     const out = spawnSync(bin, ['--version'], { encoding: 'utf8' });
     const text = `${out.stdout ?? ''}\n${out.stderr ?? ''}`;
-    const m = text.match(/version:\s*(\d+)/);
-    version = m ? `b${m[1]}` : null;
+    version = binaryBuildTag(text);
   } catch {
     // binary won't run
   }
