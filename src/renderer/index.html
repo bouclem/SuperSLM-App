@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="styles/home.css" />
   <link rel="stylesheet" href="styles/models.css" />
   <link rel="stylesheet" href="styles/chat.css" />
+  <link rel="stylesheet" href="styles/compare.css" />
   <link rel="stylesheet" href="styles/library.css" />
   <link rel="stylesheet" href="styles/settings.css" />
 </head>
@@ -53,6 +54,10 @@
             <span class="nav-text">More</span>
           </button>
           <div class="nav-more-menu" id="nav-more-menu">
+            <button class="nav-item" data-tab="compare" type="button">
+              <span data-ico="compare"></span>
+              <span class="nav-text">Compare</span>
+            </button>
             <button class="nav-item" data-tab="finetune" type="button">
               <span data-ico="finetune"></span>
               <span class="nav-text">Finetune</span>
@@ -69,14 +74,44 @@
         <span data-ico="more"></span>
         <span class="side-chat-title">New chat</span>
       </button>
-      <div class="side-chat-search">
-        <label class="side-chat-searchbox">
+      <div class="side-chat-tools">
+        <button class="icon-btn" id="side-chat-search-btn" type="button" aria-label="Search chats" data-tip="Search chats">
           <span data-ico="search"></span>
-          <input id="side-chat-q" type="search" placeholder="Search chats" aria-label="Search chats" maxlength="200" />
-        </label>
+        </button>
+        <button class="icon-btn" id="side-collection-add" type="button" aria-label="New collection" data-tip="New collection">
+          <span data-ico="folder"></span>
+        </button>
+      </div>
+      <div class="side-search-overlay" id="side-search-overlay" hidden>
+        <div class="side-search-head">
+          <label class="side-chat-searchbox">
+            <span data-ico="search"></span>
+            <input id="side-chat-q" type="search" placeholder="Search chats" aria-label="Search chats" maxlength="200" />
+          </label>
+          <button class="side-chat-clear" id="side-search-close" type="button">Close</button>
+        </div>
         <div class="side-chat-filterrow">
           <input id="side-chat-date" type="date" aria-label="Filter chats by date" data-tip="Filter by date" />
           <button class="side-chat-clear" id="side-chat-clear" type="button">Clear</button>
+        </div>
+        <div class="side-search-results" id="side-search-results"></div>
+      </div>
+      <div class="side-collection-editor" id="side-collection-editor" hidden>
+        <input id="collection-edit-name" type="text" maxlength="60" placeholder="Collection name&#8230;" />
+        <div id="collection-profile-sel"></div>
+        <input id="collection-profile-name" type="text" maxlength="60" placeholder="New profile name&#8230;" />
+        <div class="collection-profile-btns">
+          <button class="action-btn" id="collection-profile-save" type="button">Save profile</button>
+          <button class="action-btn" id="collection-profile-delete" type="button" disabled>Delete</button>
+        </div>
+        <label>Temp <input type="number" id="collection-temp" min="0" max="2" step="0.05" /></label>
+        <label>Top-p <input type="number" id="collection-topp" min="0" max="1" step="0.01" /></label>
+        <label>Top-k <input type="number" id="collection-topk" min="0" max="500" step="1" /></label>
+        <textarea id="collection-sys" rows="3" placeholder="System prompt&#8230;"></textarea>
+        <div class="collection-edit-btns">
+          <button class="action-btn" id="collection-save" type="button">Save</button>
+          <button class="action-btn" id="collection-delete" type="button">Delete</button>
+          <button class="action-btn" id="collection-cancel" type="button">Cancel</button>
         </div>
       </div>
       <nav class="side-chats" id="side-chats" aria-label="Conversations"></nav>
@@ -96,6 +131,7 @@
       <section class="tab is-visible" id="tab-home"></section>
       <section class="tab" id="tab-models"></section>
       <section class="tab" id="tab-chat"></section>
+      <section class="tab" id="tab-compare"></section>
       <section class="tab" id="tab-library"></section>
       <section class="tab" id="tab-finetune"></section>
       <section class="tab" id="tab-export"></section>

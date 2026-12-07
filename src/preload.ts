@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld('lmsuperapp', {
   chatsLoad: (id: string): Promise<unknown> => ipcRenderer.invoke('chats:load', id),
   chatsRename: (id: string, title: string): Promise<unknown> =>
     ipcRenderer.invoke('chats:rename', id, title),
+  chatsUpdateMeta: (id: string, patch: unknown): Promise<unknown> =>
+    ipcRenderer.invoke('chats:updateMeta', id, patch),
   chatsDelete: (id: string): Promise<unknown> => ipcRenderer.invoke('chats:delete', id),
   chatsExport: (title: string, messages: unknown): Promise<unknown> =>
     ipcRenderer.invoke('chats:export', title, messages),
@@ -58,6 +60,32 @@ contextBridge.exposeInMainWorld('lmsuperapp', {
     const listener = (_event: unknown, chunk: unknown): void => cb(chunk);
     ipcRenderer.on('chat:chunk', listener);
     return () => ipcRenderer.removeListener('chat:chunk', listener);
+  },
+  compareRun: (
+    leftMessages: unknown,
+    rightMessages: unknown,
+    left: unknown,
+    right: unknown,
+    stream: boolean,
+    sampling: unknown
+  ): Promise<unknown> =>
+    ipcRenderer.invoke('compare:run', leftMessages, rightMessages, left, right, stream, sampling),
+  compareList: (): Promise<unknown> => ipcRenderer.invoke('compare:list'),
+  compareSave: (
+    id: string,
+    title: string,
+    left: unknown,
+    right: unknown,
+    turns: unknown
+  ): Promise<unknown> => ipcRenderer.invoke('compare:save', id, title, left, right, turns),
+  compareLoad: (id: string): Promise<unknown> => ipcRenderer.invoke('compare:load', id),
+  compareRename: (id: string, title: string): Promise<unknown> =>
+    ipcRenderer.invoke('compare:rename', id, title),
+  compareDelete: (id: string): Promise<unknown> => ipcRenderer.invoke('compare:delete', id),
+  onCompareChunk: (cb: (chunk: unknown) => void) => {
+    const listener = (_event: unknown, chunk: unknown): void => cb(chunk);
+    ipcRenderer.on('compare:chunk', listener);
+    return () => ipcRenderer.removeListener('compare:chunk', listener);
   },
   installBackend: (): Promise<unknown> => ipcRenderer.invoke('backend:install'),
   backendLatest: (): Promise<unknown> => ipcRenderer.invoke('backend:latest'),

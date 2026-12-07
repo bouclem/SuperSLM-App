@@ -4,26 +4,30 @@ A desktop superapp for language models (LMs), built with Electron.
 
 ## Status
 
-v0.3.8 — LM SuperApp. Home dashboard (stat tiles, continue-last-chat tile + recent
-downloads row — all local state), Models (HF sort + search, detail panel, queued GGUF downloads
-with pause/resume/cancel + sha256 verification to
-`~/.lmsuperapp/models/`, safetensors batch downloads, local .gguf picker), Chat (custom model select,
-chat history in `~/.lmsuperapp/chats/` with sidebar text/date search, match snippets,
-and rename/delete hover actions, per-chat sampling params + system prompt, reusable chat profiles for those
-sampling values, a context-usage meter (live estimate corrected by backend
-prompt usage), Markdown export of conversations, streaming replies with a stop
-button and a collapsible model-thinking block, input-row toggles for model thinking
-and internet search, optional markdown rendering in thinking, date awareness injection,
-model-decided web search, real inference via llama.cpp or the python backend), custom themed
+v0.3.9 — LM SuperApp. Home dashboard (stat tiles, continue-last-chat tile + recent
+downloads row — all local state), Models (HF sort + search, detail panel, repo favorites,
+queued GGUF downloads with pause/resume/cancel + sha256 verification to
+`~/.lmsuperapp/models/`, safetensors batch downloads, local .gguf picker), Chat (custom model select
+with favorite local/downloaded models first, chat history in `~/.lmsuperapp/chats/` with a
+search overlay (text/date filters + snippets), pinned conversations, collections that group chats
+and apply a shared chat profile to newly created chats inside them, per-chat sampling params +
+system prompt, reusable chat profiles for those sampling values, a composer context-usage meter
+(live estimate corrected by backend prompt usage), Markdown export of conversations, streaming
+replies with a stop button and a collapsible model-thinking block, input-row toggles for model
+thinking and internet search, optional markdown rendering in thinking, date awareness injection,
+model-decided web search, real inference via llama.cpp or the python backend), Compare (two lanes
+with independent model/thinking/search toggles, shared composer, parallel same-model generation or
+sequential different-model generation, streaming per lane, separate saved history in
+`~/.lmsuperapp/comparisons/`), custom themed
 tooltips instead of native hover tooltips, Library (local files +
-downloads with gguf/safetensors badges, model-folder picker), Finetune and Export
+downloads with gguf/safetensors badges, favorites, model-folder picker), Finetune and Export
 (placeholders via "+" menu), and Settings (General, Backend, Theme, Changelog, Debug) via the
 sidebar gear. Five themes, text size, fullscreen, debug, devtools,
 modelFile, localFiles, confirmDownload, idleStopMinutes, backendBuild,
 streamReplies, showThinking, thinkingMarkdown, modelThinking, webSearch, notifyOnReply, contextMessages,
 confirmOnClose, defaultModelSort,
 backendPort, ctxSize, gpuLayers, threads, allowRemoteCode, dateAwareness,
-updateChannel, skippedUpdate and chatProfiles
+updateChannel, skippedUpdate, chatProfiles, chatCollections, favoriteModels and favoriteModelRepos
 persist to `~/.lmsuperapp/settings.json`. App icon in
 `icons/` (regenerate via `node scripts/gen-icon.mjs`).
 Two inference engines, routed by model type: `.gguf` files go to
@@ -69,7 +73,8 @@ channel via electron-updater `channel` + `allowPrerelease`. Renderer is modular:
   `models:list` / `models:detail` / `models:download*` (proxies Hugging Face,
   download queue control, `models:progress` events), `models:delete`
   (path-validated delete inside the models dir), `backend:*`,
-  `chats:list/search/save/load/rename/delete/export`
+  `chats:list/search/save/load/rename/delete/export/updateMeta`,
+  `compare:run/list/save/load/rename/delete` (plus `compare:chunk` stream events)
 - `src/downloads.ts` — download manager: queue, pause/resume/cancel via
   HTTP Range on `.part` files, sha256 verification against HF metadata
 - `src/llamacpp.ts` — llama.cpp backend: locates `llama-server`, spawns it
@@ -98,10 +103,12 @@ channel via electron-updater `channel` + `allowPrerelease`. Renderer is modular:
   code), `select.ts` (custom dropdown, arrow-key nav), `theme.ts` (apply +
   persist), `tooltip.ts` (themed hover/focus tooltips), `debug.ts` (debug flag
   + recent-error log emitting `lmsuperapp:debug`), `updates.ts` (restart-to-update banner)
-- `src/renderer/views/` — `home.ts`, `models.ts`, `chat.ts`, `settings.ts` — each
+- `src/renderer/views/` — `home.ts`, `models.ts`, `chat.ts`, `compare.ts`,
+  `library.ts`, `finetune.ts`, `export.ts`, `settings.ts` — each
   `mount(root)` renders markup into its tab section and wires its own events
 - `src/renderer/styles/` — `base.css` (theme vars, shell, sidebar, shared),
-  `home.css`, `models.css`, `settings.css`
+  one stylesheet per view (`home.css`, `models.css`, `chat.css`, `compare.css`,
+  `library.css`, `settings.css`)
 - `src/renderer/icons/` — shared SVG icon set (stroke style, 24x24)
 - `src/renderer/global.d.ts` — ambient types: `window.lmsuperapp`, settings, models
 - `src/renderer/app.ts` — bootstrap: mounts views, initTabs/initTheme, applies
@@ -109,9 +116,11 @@ channel via electron-updater `channel` + `allowPrerelease`. Renderer is modular:
 
 ## User storage
 
-`~/.lmsuperapp/settings.json` — `{"theme", "fullscreen", "debug", "devtools",
-"modelFile", "confirmDownload"}`, created on first run.
-`~/.lmsuperapp/models/<org>/<name>/` — downloaded GGUF files.
+`~/.lmsuperapp/settings.json` — validated app settings, chat profiles, collections,
+and favorite-model lists, created on first run.
+`~/.lmsuperapp/chats/` — normal conversation JSON files, including pinned/collection metadata.
+`~/.lmsuperapp/comparisons/` — comparison conversation JSON files, separate from normal chats.
+`~/.lmsuperapp/models/<org>/<name>/` — downloaded GGUF files and safetensors model folders.
 `~/.lmsuperapp/bin/` — optional place for `llama-server` binary.
 
 ## Run

@@ -99,10 +99,17 @@ export const chatsLoad = (
   updated: number;
   messages: LmStoredMessage[];
   sampling?: LmSampling;
+  pinned?: boolean;
+  collectionId?: string;
 }> => requireApi().chatsLoad(id);
 
 export const chatsRename = (id: string, title: string): Promise<{ id: string; title: string }> =>
   requireApi().chatsRename(id, title);
+
+export const chatsUpdateMeta = (
+  id: string,
+  patch: { pinned?: boolean; collectionId?: string }
+): Promise<LmChatMeta> => requireApi().chatsUpdateMeta(id, patch);
 
 export const chatsDelete = (id: string): Promise<void> => requireApi().chatsDelete(id);
 
@@ -121,6 +128,36 @@ export const chatStop = (): Promise<void> => requireApi().chatStop();
 
 export const onChatChunk = (cb: (chunk: LmChatChunk) => void): (() => void) =>
   requireApi().onChatChunk(cb);
+
+export const compareRun = (
+  leftMessages: LmChatMessage[],
+  rightMessages: LmChatMessage[],
+  left: LmCompareLaneConfig,
+  right: LmCompareLaneConfig,
+  stream: boolean,
+  sampling?: LmSampling
+): Promise<LmCompareRunResult> =>
+  requireApi().compareRun(leftMessages, rightMessages, left, right, stream, sampling);
+
+export const compareList = (): Promise<LmCompareMeta[]> => requireApi().compareList();
+
+export const compareSave = (
+  id: string,
+  title: string,
+  left: LmCompareLaneConfig,
+  right: LmCompareLaneConfig,
+  turns: LmCompareTurn[]
+): Promise<LmCompareData> => requireApi().compareSave(id, title, left, right, turns);
+
+export const compareLoad = (id: string): Promise<LmCompareData> => requireApi().compareLoad(id);
+
+export const compareRename = (id: string, title: string): Promise<{ id: string; title: string }> =>
+  requireApi().compareRename(id, title);
+
+export const compareDelete = (id: string): Promise<void> => requireApi().compareDelete(id);
+
+export const onCompareChunk = (cb: (chunk: LmCompareChunk) => void): (() => void) =>
+  requireApi().onCompareChunk(cb);
 
 export const installBackend = (): Promise<{ path: string; tag?: string }> =>
   requireApi().installBackend();

@@ -31,6 +31,9 @@ interface LmSettings {
   updateChannel: LmUpdateChannel;
   skippedUpdate: string;
   chatProfiles: LmChatProfile[];
+  chatCollections: LmChatCollection[];
+  favoriteModels: string[];
+  favoriteModelRepos: string[];
 }
 
 type LmUpdateChannel = 'stable' | 'nightly';
@@ -53,6 +56,13 @@ interface LmSampling {
 interface LmChatProfile extends LmSampling {
   id: string;
   name: string;
+}
+
+interface LmChatCollection {
+  id: string;
+  name: string;
+  profileId: string;
+  pinned: boolean;
 }
 
 interface LmAppInfo {
@@ -158,6 +168,8 @@ interface LmChatMeta {
   id: string;
   title: string;
   updated: number;
+  pinned: boolean;
+  collectionId: string;
 }
 
 interface LmChatSearchResult extends LmChatMeta {
@@ -198,6 +210,54 @@ interface LmChatResult {
   stopped?: boolean;
   contextTokens?: number;
   contextApprox?: boolean;
+}
+
+type LmCompareLaneId = 'left' | 'right';
+
+interface LmCompareLaneConfig {
+  modelFile: string;
+  thinking: boolean;
+  webSearch: boolean;
+}
+
+interface LmCompareLaneResult {
+  content: string;
+  thinking?: string;
+  tokPerSec?: number;
+  approx?: boolean;
+  stopped?: boolean;
+  error?: string;
+}
+
+interface LmCompareTurn {
+  id: string;
+  user: string;
+  ts: number;
+  left?: LmCompareLaneResult;
+  right?: LmCompareLaneResult;
+}
+
+interface LmCompareMeta {
+  id: string;
+  title: string;
+  updated: number;
+}
+
+interface LmCompareData {
+  title: string;
+  updated: number;
+  left: LmCompareLaneConfig;
+  right: LmCompareLaneConfig;
+  turns: LmCompareTurn[];
+}
+
+interface LmCompareChunk extends LmChatChunk {
+  lane: LmCompareLaneId;
+}
+
+interface LmCompareRunResult {
+  left: LmCompareLaneResult;
+  right: LmCompareLaneResult;
 }
 
 interface LmApi {
@@ -248,8 +308,14 @@ interface LmApi {
     updated: number;
     messages: LmStoredMessage[];
     sampling?: LmSampling;
+    pinned?: boolean;
+    collectionId?: string;
   }>;
   chatsRename: (id: string, title: string) => Promise<{ id: string; title: string }>;
+  chatsUpdateMeta: (
+    id: string,
+    patch: { pinned?: boolean; collectionId?: string }
+  ) => Promise<LmChatMeta>;
   chatsDelete: (id: string) => Promise<void>;
   chatsExport: (
     title: string,
@@ -262,6 +328,26 @@ interface LmApi {
   ) => Promise<LmChatResult>;
   chatStop: () => Promise<void>;
   onChatChunk: (cb: (chunk: LmChatChunk) => void) => () => void;
+  compareRun: (
+    leftMessages: LmChatMessage[],
+    rightMessages: LmChatMessage[],
+    left: LmCompareLaneConfig,
+    right: LmCompareLaneConfig,
+    stream: boolean,
+    sampling?: LmSampling
+  ) => Promise<LmCompareRunResult>;
+  compareList: () => Promise<LmCompareMeta[]>;
+  compareSave: (
+    id: string,
+    title: string,
+    left: LmCompareLaneConfig,
+    right: LmCompareLaneConfig,
+    turns: LmCompareTurn[]
+  ) => Promise<LmCompareData>;
+  compareLoad: (id: string) => Promise<LmCompareData>;
+  compareRename: (id: string, title: string) => Promise<{ id: string; title: string }>;
+  compareDelete: (id: string) => Promise<void>;
+  onCompareChunk: (cb: (chunk: LmCompareChunk) => void) => () => void;
   installBackend: () => Promise<{ path: string; tag?: string }>;
   backendLatest: () => Promise<{ tag: string }>;
   onBackendProgress: (cb: (p: LmInstallProgress) => void) => () => void;

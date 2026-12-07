@@ -115,7 +115,7 @@ export const splitThinking = (text: string): { content: string; thinking: string
 // one client per backend: getBase resolves the current port lazily because
 // launch params can change between runs, touch feeds the idle-shutdown timer
 export class OaiClient {
-  private chatAbort: AbortController | null = null;
+  private chatAborts = new Set<AbortController>();
 
   constructor(
     private readonly apiKey: string,
@@ -124,7 +124,7 @@ export class OaiClient {
   ) {}
 
   abortChat = (): void => {
-    this.chatAbort?.abort();
+    for (const ctrl of this.chatAborts) ctrl.abort();
   };
 
   chatCompletion = async (
@@ -140,7 +140,7 @@ export class OaiClient {
     const auth = { Authorization: `Bearer ${this.apiKey}` };
 
     const ctrl = new AbortController();
-    this.chatAbort = ctrl;
+    this.chatAborts.add(ctrl);
     let content = '';
     let thinking = '';
     let tokens: number | undefined;
@@ -258,7 +258,7 @@ export class OaiClient {
       if (!ctrl.signal.aborted) throw err;
       stopped = true;
     } finally {
-      if (this.chatAbort === ctrl) this.chatAbort = null;
+      this.chatAborts.delete(ctrl);
     }
     this.touch();
     return { content, thinking: thinking || undefined, tokens, promptTokens, stopped };

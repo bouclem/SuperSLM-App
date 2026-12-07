@@ -49,7 +49,7 @@ Electron app, no frontend framework — vanilla TypeScript + DOM, organized as s
 - New persisted option → key in `settings.ts` defaults + `global.d.ts` type.
 - Python-side work (finetune etc.) → `src/backend/` (placeholder today).
 
-User data lives outside the repo in `~/.lmsuperapp/` (`settings.json`, `models/`, `chats/`).
+User data lives outside the repo in `~/.lmsuperapp/` (`settings.json`, `models/`, `chats/`, `comparisons/`).
 
 ## Conventions
 

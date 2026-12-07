@@ -46,6 +46,15 @@
   font-size: 12px;
 }
 
+.lib-fav {
+  flex: none;
+  color: var(--faint);
+}
+
+.lib-fav.is-on {
+  color: var(--accent);
+}
+
 .lib-use {
   flex: none;
   margin-top: 0;

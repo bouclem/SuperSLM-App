@@ -5,6 +5,7 @@ import { icon } from '../core/icons';
 import { onTabOpen } from '../core/tabs';
 
 const ICON_FILE = icon('file');
+const ICON_STAR = icon('star');
 
 export const mountLibrary = (root: HTMLElement): void => {
   root.innerHTML = `
@@ -36,6 +37,7 @@ export const mountLibrary = (root: HTMLElement): void => {
         }));
         const downloaded = models.map((m) => ({ ...m, local: false }));
         const items = [...picked, ...downloaded];
+        const favorites = new Set(s.favoriteModels);
 
         const row = (m: {
           name: string;
@@ -52,6 +54,7 @@ export const mountLibrary = (root: HTMLElement): void => {
                 <span class="lib-tag lib-kind">${m.kind === 'gguf' ? 'gguf' : 'safetensors'}</span>
               </span>
               <span class="lib-size">${m.size ? fmtBytes(m.size) : '—'}</span>
+              <button class="icon-btn lib-fav${favorites.has(m.path) ? ' is-on' : ''}" type="button" data-path="${escapeHtml(m.path)}" aria-label="${favorites.has(m.path) ? 'Unfavorite' : 'Favorite'}" data-tip="${favorites.has(m.path) ? 'Unfavorite' : 'Favorite'}">${ICON_STAR}</button>
               ${
                 m.local
                   ? `<button class="action-btn lib-remove" type="button" data-path="${escapeHtml(m.path)}">Remove</button>`
@@ -76,6 +79,18 @@ export const mountLibrary = (root: HTMLElement): void => {
           <p class="debug-none">Nothing here yet.</p>`;
 
         //TODO(library): list finetuned adapters + generated images/videos once those features exist
+
+        list.querySelectorAll<HTMLButtonElement>('.lib-fav').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const path = btn.dataset.path ?? '';
+            const next = favorites.has(path)
+              ? s.favoriteModels.filter((p) => p !== path)
+              : [...s.favoriteModels, path];
+            patchSettings({ favoriteModels: next })
+              .then(render)
+              .catch((err: unknown) => console.error('Failed to save favorite:', err));
+          });
+        });
 
         list.querySelectorAll<HTMLButtonElement>('.lib-use').forEach((btn) => {
           btn.addEventListener('click', () => {

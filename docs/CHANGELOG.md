@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.9 - 2026-12-06
+
+- Chat search is now a sidebar button opening a small overlay with text search, exact-date filtering, snippets, clear/close controls, and recent chats when unfiltered
+- Pinned conversations: sidebar chat rows can be pinned/unpinned and pinned chats appear in a dedicated top section; pin state is stored in each chat file and survives later auto-saves
+- Collections: folder-like sidebar groups for conversations, with create/edit/collapse/pin/delete actions and per-collection "new chat"; chats can be moved between collections or back to Unfiled, deleting a collection unfiles rather than deletes its chats, and each chat belongs to at most one collection
+- Collections reuse the shared chat profiles: choosing one of your saved profiles makes newly created chats in that collection copy its temperature / top-p / top-k / system prompt (existing or moved-in chats keep their own settings)
+- Favorite models: Library rows can favorite local/downloaded models, favorites sort first in the Chat model picker, Hugging Face model rows/details can be favorited, and Models gained a Favorites view
+- New Compare tab in More: two lanes with independent model, thinking and internet-search toggles share one composer; same-model comparisons are sent in parallel through one backend (the python backend may serialize them internally) while different models run sequentially because backends are single-model processes
+- Comparisons stream per lane, can be stopped, continue across turns, and are saved separately in `~/.lmsuperapp/comparisons/` with reopen/rename/delete history inside the Compare tab
+- Context usage moved from the chat settings panel into a real labeled bar at the left of the message composer, compacting only in narrow windows
+- Fixed small-window chat layout: flex minimum-height constraints now keep the top model picker and composer visible while only the message history scrolls; the chat model picker and composer controls shrink instead of overflowing
+
 ## 0.3.8 - 2026-12-06
 
 - Fixed nightly installer auto-update downloads failing with 404: Windows installer artifacts now use a deterministic spaceless name so the exe, `latest.yml` and GitHub asset names match, and the nightly workflow fails if `latest.yml` references a missing or whitespace-containing asset

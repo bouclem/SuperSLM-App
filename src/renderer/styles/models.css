@@ -138,9 +138,31 @@
 .model-meta {
   display: flex;
   flex: none;
+  align-items: center;
   gap: 14px;
   color: var(--faint);
   font-size: 12px;
+}
+
+.model-fav {
+  width: 26px;
+  height: 26px;
+  color: var(--faint);
+}
+
+.model-fav .icon {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  vertical-align: 0;
+}
+
+.model-fav.is-on {
+  color: var(--accent);
+}
+
+.detail-fav {
+  flex: none;
 }
 
 .model-meta .icon {

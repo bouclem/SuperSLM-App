@@ -9,6 +9,7 @@ import {
   localModels,
   onModelProgress,
   openExternal,
+  patchSettings,
   pauseDownload,
   pickGguf,
   resumeDownload
@@ -23,6 +24,7 @@ import { onTabOpen } from '../core/tabs';
 const ICON_DOWNLOAD = icon('download');
 const ICON_FILE = icon('file');
 const ICON_HEART = icon('heart');
+const ICON_STAR = icon('star');
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact' });
 const DEBOUNCE_MS = 300;
@@ -68,6 +70,7 @@ export const mountModels = (root: HTMLElement): void => {
           <div class="sort-toggle" role="group" aria-label="Sort models">
             <button class="sort-btn is-active" data-sort="likes" type="button">Most liked</button>
             <button class="sort-btn" data-sort="downloads" type="button">Most downloaded</button>
+            <button class="sort-btn" data-sort="favorites" type="button">Favorites</button>
           </div>
           <input
             id="model-search"
@@ -95,10 +98,15 @@ export const mountModels = (root: HTMLElement): void => {
   const sortBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.sort-btn'));
 
   let sort: LmModelSort = 'likes';
+  let view: 'likes' | 'downloads' | 'favorites' = 'likes';
+  let favoriteRepos: string[] = [];
+  let currentModels: LmModelSummary[] = [];
   void getSettings()
     .then((s) => {
       sort = s.defaultModelSort;
-      sortBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.sort === sort));
+      view = sort;
+      favoriteRepos = s.favoriteModelRepos;
+      sortBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.sort === view));
     })
     .catch((err: unknown) => console.error('Failed to load settings:', err));
   let loadedOnce = false;
@@ -111,7 +119,31 @@ export const mountModels = (root: HTMLElement): void => {
     status.classList.toggle('is-error', isError);
   };
 
+  const syncFavoriteButtons = (): void => {
+    root.querySelectorAll<HTMLButtonElement>('.model-fav').forEach((btn) => {
+      const on = favoriteRepos.includes(btn.dataset.id ?? '');
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-label', on ? 'Unfavorite model' : 'Favorite model');
+      btn.dataset.tip = on ? 'Unfavorite' : 'Favorite';
+    });
+  };
+
+  const toggleFavoriteRepo = (id: string): void => {
+    if (!id) return;
+    const next = favoriteRepos.includes(id)
+      ? favoriteRepos.filter((repo) => repo !== id)
+      : [...favoriteRepos, id];
+    void patchSettings({ favoriteModelRepos: next })
+      .then((s) => {
+        favoriteRepos = s.favoriteModelRepos;
+        syncFavoriteButtons();
+        if (view === 'favorites') void load();
+      })
+      .catch((err: unknown) => reportDebug('models.favorite', err));
+  };
+
   const renderRows = (models: LmModelSummary[]): void => {
+    currentModels = models;
     list.innerHTML = '';
     models.forEach((m, i) => {
       const li = document.createElement('li');
@@ -120,10 +152,15 @@ export const mountModels = (root: HTMLElement): void => {
       li.innerHTML = `
         <span class="model-name">${escapeHtml(m.id)}</span>
         <span class="model-meta">
+          <button class="icon-btn model-fav${favoriteRepos.includes(m.id) ? ' is-on' : ''}" type="button" data-id="${escapeHtml(m.id)}" aria-label="${favoriteRepos.includes(m.id) ? 'Unfavorite model' : 'Favorite model'}" data-tip="${favoriteRepos.includes(m.id) ? 'Unfavorite' : 'Favorite'}">${ICON_STAR}</button>
           <span class="model-stat">${ICON_DOWNLOAD}${compact.format(m.downloads)}</span>
           <span class="model-stat">${ICON_HEART}${compact.format(m.likes)}</span>
         </span>`;
       li.addEventListener('click', () => openDetail(m.id));
+      li.querySelector<HTMLButtonElement>('.model-fav')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleFavoriteRepo(m.id);
+      });
       list.appendChild(li);
     });
   };
@@ -132,11 +169,30 @@ export const mountModels = (root: HTMLElement): void => {
     const id = ++requestId;
     setStatus('Loading models…');
     try {
-      const models = await listModels(search.value.trim(), sort);
+      let models: LmModelSummary[];
+      if (view === 'favorites') {
+        const query = search.value.trim().toLowerCase();
+        const repos = favoriteRepos.filter((repo) => !query || repo.toLowerCase().includes(query));
+        const details = await Promise.all(
+          repos.slice(0, 30).map((repo) => getModelDetail(repo).catch(() => null))
+        );
+        models = details
+          .filter((d): d is LmModelDetail => d !== null)
+          .map((d) => ({
+            id: d.id,
+            downloads: d.downloads,
+            likes: d.likes,
+            pipeline: d.pipeline,
+            updated: d.updated
+          }));
+      } else {
+        models = await listModels(search.value.trim(), view);
+      }
       if (id !== requestId) return;
       setStatus('');
       if (!models.length) {
-        setStatus('No models found.');
+        setStatus(view === 'favorites' ? 'No favorite models yet.' : 'No models found.');
+        currentModels = [];
         list.innerHTML = '';
         return;
       }
@@ -364,6 +420,7 @@ export const mountModels = (root: HTMLElement): void => {
       <h2 class="page-title detail-title">
         ${escapeHtml(d.id)}
         <button class="icon-btn detail-copy" id="detail-copy" type="button" aria-label="Copy model name" data-tip="Copy model name">${ICON_COPY}</button>
+        <button class="icon-btn model-fav detail-fav${favoriteRepos.includes(d.id) ? ' is-on' : ''}" type="button" data-id="${escapeHtml(d.id)}" aria-label="${favoriteRepos.includes(d.id) ? 'Unfavorite model' : 'Favorite model'}" data-tip="${favoriteRepos.includes(d.id) ? 'Unfavorite' : 'Favorite'}">${ICON_STAR}</button>
       </h2>
       <div class="about-list">
         <div class="about-row"><dt>Author</dt><dd>${escapeHtml(d.author)}</dd></div>
@@ -424,6 +481,9 @@ export const mountModels = (root: HTMLElement): void => {
         btn.innerHTML = ICON_COPY;
         btn.classList.remove('is-done');
       }, 1200);
+    });
+    detail.querySelector<HTMLButtonElement>('.detail-fav')?.addEventListener('click', () => {
+      toggleFavoriteRepo(d.id);
     });
     currentDetailId = d.id;
     stBatchFiles = new Set((d.safetensors?.files ?? []).map((f) => f.name));
@@ -494,9 +554,10 @@ export const mountModels = (root: HTMLElement): void => {
 
   sortBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      const next = (btn.dataset.sort ?? 'likes') as LmModelSort;
-      if (next === sort) return;
-      sort = next;
+      const next = (btn.dataset.sort ?? 'likes') as 'likes' | 'downloads' | 'favorites';
+      if (next === view) return;
+      view = next;
+      if (next !== 'favorites') sort = next;
       sortBtns.forEach((b) => b.classList.toggle('is-active', b === btn));
       void load();
     });

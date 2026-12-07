@@ -52,6 +52,7 @@ const MODEL_SORTS = new Set(['likes', 'downloads']);
 const PROGRESS_STEP = 1024 * 1024;
 
 let chatInFlight = 0;
+let compareInFlight = 0;
 let confirmOnClose = false;
 
 interface HfModel {
@@ -161,11 +162,13 @@ const applyRuntimeSettings = (prev: LmSettings, next: LmSettings): void => {
   if (next.allowRemoteCode !== prev.allowRemoteCode && getPyStatus().running) {
     void stopPyBackend();
   }
-  if (getBackendStatus().running && getBackendStatus().model !== next.modelFile) {
-    void stopBackend();
-  }
-  if (getPyStatus().running && getPyStatus().model !== next.modelFile) {
-    void stopPyBackend();
+  if (!compareInFlight) {
+    if (getBackendStatus().running && getBackendStatus().model !== next.modelFile) {
+      void stopBackend();
+    }
+    if (getPyStatus().running && getPyStatus().model !== next.modelFile) {
+      void stopPyBackend();
+    }
   }
   if (prev.updateChannel !== next.updateChannel) setUpdateChannel(next.updateChannel);
 };
@@ -792,18 +795,61 @@ const createSearchRequestGate = (
   };
 };
 
-ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown, sampling: unknown) => {
-  if (!Array.isArray(messages)) throw new Error('Bad messages');
+const completionForModel = async (modelFile: string): Promise<typeof chatCompletion> => {
   const settings = await loadSettings();
-  const full = cleanMsgs(messages);
+  const engine = engineFor(modelFile);
+  if (engine === 'gguf') {
+    if (getPyStatus().running) await stopPyBackend();
+    if (getBackendStatus().running && getBackendStatus().model !== modelFile) {
+      await stopBackend();
+    }
+    if (!getBackendStatus().running) startBackend(modelFile);
+    await waitReady();
+    return chatCompletion;
+  }
+  if (getBackendStatus().running) await stopBackend();
+  if (getPyStatus().running && getPyStatus().model !== modelFile) {
+    await stopPyBackend();
+  }
+  if (!getPyStatus().running) {
+    await startPyBackend(modelFile, {
+      ctxSize: settings.ctxSize,
+      trustRemoteCode: settings.allowRemoteCode
+    });
+  }
+  await waitPyReady();
+  return pyChatCompletion;
+};
+
+interface ModelChatRun {
+  fullMessages: unknown;
+  stream: boolean;
+  sampling: unknown;
+  modelFile: string;
+  webSearch: boolean;
+  thinking: boolean;
+  onChunk?: (chunk: ChatChunk) => void;
+}
+
+const runModelChat = async (run: ModelChatRun): Promise<{
+  content: string;
+  thinking?: string;
+  tokPerSec?: number;
+  approx?: boolean;
+  stopped?: boolean;
+  contextTokens?: number;
+  contextApprox?: boolean;
+}> => {
+  const settings = await loadSettings();
+  const full = cleanMsgs(run.fullMessages);
   const cleaned = full.slice(-settings.contextMessages);
   const msgs = cleaned.map(({ role, content }) => ({ role, content }));
   if (!msgs.length) throw new Error('Empty conversation');
-  if (!settings.modelFile) throw new Error('NO_MODEL: pick a model first');
+  if (!run.modelFile) throw new Error('NO_MODEL: pick a model first');
 
-  const samplingClean = cleanSampling(sampling);
+  const samplingClean = cleanSampling(run.sampling);
   const systemExtras: string[] = [];
-  if (settings.webSearch) systemExtras.push(WEB_SEARCH_INSTRUCTION);
+  if (run.webSearch) systemExtras.push(WEB_SEARCH_INSTRUCTION);
   if (settings.dateAwareness) {
     // conversation start is the first user message ever, not the first one
     // left after context trimming
@@ -816,48 +862,21 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
       : systemExtras.join('\n\n');
   }
 
-  // route by model type — starting one engine stops the other so both
-  // never hold GPU memory at once
-  const engine = engineFor(settings.modelFile);
-  let completion: typeof chatCompletion;
-  if (engine === 'gguf') {
-    if (getPyStatus().running) await stopPyBackend();
-    if (!getBackendStatus().running) startBackend(settings.modelFile);
-    await waitReady();
-    completion = chatCompletion;
-  } else {
-    if (getBackendStatus().running) await stopBackend();
-    if (!getPyStatus().running) {
-      await startPyBackend(settings.modelFile, {
-        ctxSize: settings.ctxSize,
-        trustRemoteCode: settings.allowRemoteCode
-      });
-    }
-    await waitPyReady();
-    completion = pyChatCompletion;
-  }
-
-  const sender = event.sender;
-  const onChunk =
-    stream === true
-      ? (chunk: ChatChunk): void => {
-          if (!sender.isDestroyed()) sender.send('chat:chunk', chunk);
-        }
-      : undefined;
+  const completion = await completionForModel(run.modelFile);
   chatInFlight += 1;
   try {
     const t0 = Date.now();
-    const gate = settings.webSearch && onChunk ? createSearchRequestGate(onChunk) : null;
+    const gate = run.webSearch && run.onChunk ? createSearchRequestGate(run.onChunk) : null;
     const first = await completion(
       msgs,
-      gate ? (chunk) => gate.feed(chunk) : onChunk,
+      gate ? (chunk) => gate.feed(chunk) : run.onChunk,
       samplingClean,
-      settings.modelThinking
+      run.thinking
     );
     let { content, thinking, tokens, stopped } = first;
     let visibleCompletionTokens = first.tokens;
     const query =
-      settings.webSearch && !stopped
+      run.webSearch && !stopped
         ? (gate?.query() ?? parseSearchRequest(first.content))
         : null;
     gate?.finish(query !== null || stopped === true);
@@ -883,9 +902,9 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
           { role: 'assistant', content: `<search>${query}</search>` },
           { role: 'user', content: formatSearchResults(query, results, searchError) }
         ],
-        onChunk,
+        run.onChunk,
         followupSampling,
-        settings.modelThinking
+        run.thinking
       );
       content = second.content;
       visibleCompletionTokens = second.tokens;
@@ -913,11 +932,269 @@ ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown,
   } finally {
     chatInFlight -= 1;
   }
+};
+
+ipcMain.handle('backend:chat', async (event, messages: unknown, stream: unknown, sampling: unknown) => {
+  if (!Array.isArray(messages)) throw new Error('Bad messages');
+  if (compareInFlight > 0) throw new Error('A comparison is currently running');
+  const settings = await loadSettings();
+  if (!settings.modelFile) throw new Error('NO_MODEL: pick a model first');
+  const sender = event.sender;
+  const onChunk =
+    stream === true
+      ? (chunk: ChatChunk): void => {
+          if (!sender.isDestroyed()) sender.send('chat:chunk', chunk);
+        }
+      : undefined;
+  return runModelChat({
+    fullMessages: messages,
+    stream: stream === true,
+    sampling,
+    modelFile: settings.modelFile,
+    webSearch: settings.webSearch,
+    thinking: settings.modelThinking,
+    onChunk
+  });
 });
 
 ipcMain.handle('backend:chatStop', () => {
   abortChat();
   abortPyChat();
+});
+
+interface CompareLaneConfig {
+  modelFile: string;
+  thinking: boolean;
+  webSearch: boolean;
+}
+
+const cleanCompareLaneConfig = (raw: unknown): CompareLaneConfig => {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    modelFile: typeof o.modelFile === 'string' ? o.modelFile.slice(0, 1024) : '',
+    thinking: o.thinking !== false,
+    webSearch: o.webSearch === true
+  };
+};
+
+const laneError = (err: unknown): { content: string; error: string } => ({
+  content: '',
+  error: err instanceof Error ? err.message : String(err)
+});
+
+ipcMain.handle(
+  'compare:run',
+  async (
+    event,
+    leftMessages: unknown,
+    rightMessages: unknown,
+    rawLeft: unknown,
+    rawRight: unknown,
+    stream: unknown,
+    sampling: unknown
+  ) => {
+    if (!Array.isArray(leftMessages) || !Array.isArray(rightMessages)) {
+      throw new Error('Bad comparison messages');
+    }
+    if (compareInFlight > 0) throw new Error('A comparison is already running');
+    if (chatInFlight > 0) throw new Error('A chat is currently running');
+    const left = cleanCompareLaneConfig(rawLeft);
+    const right = cleanCompareLaneConfig(rawRight);
+    if (!left.modelFile || !right.modelFile) throw new Error('Pick a model for both sides');
+
+    compareInFlight += 1;
+    try {
+      const sender = event.sender;
+      const emit = (lane: 'left' | 'right'): ((chunk: ChatChunk) => void) | undefined =>
+        stream === true
+          ? (chunk) => {
+              if (!sender.isDestroyed()) sender.send('compare:chunk', { ...chunk, lane });
+            }
+          : undefined;
+      const runLane = async (
+        lane: 'left' | 'right',
+        messages: unknown,
+        config: CompareLaneConfig
+      ): Promise<{
+        content: string;
+        thinking?: string;
+        tokPerSec?: number;
+        approx?: boolean;
+        stopped?: boolean;
+        error?: string;
+      }> => {
+        try {
+          return await runModelChat({
+            fullMessages: messages,
+            stream: stream === true,
+            sampling,
+            modelFile: config.modelFile,
+            webSearch: config.webSearch,
+            thinking: config.thinking,
+            onChunk: emit(lane)
+          });
+        } catch (err) {
+          return laneError(err);
+        }
+      };
+
+      if (left.modelFile === right.modelFile && engineFor(left.modelFile) === 'gguf') {
+        await completionForModel(left.modelFile);
+        const [leftResult, rightResult] = await Promise.all([
+          runLane('left', leftMessages, left),
+          runLane('right', rightMessages, right)
+        ]);
+        return { left: leftResult, right: rightResult };
+      }
+
+      const leftResult = await runLane('left', leftMessages, left);
+      if (leftResult.stopped) {
+        return { left: leftResult, right: { content: '', stopped: true } };
+      }
+      const rightResult = await runLane('right', rightMessages, right);
+      return { left: leftResult, right: rightResult };
+    } finally {
+      compareInFlight -= 1;
+    }
+  }
+);
+
+const COMPARE_DIR = (): string => path.join(homedir(), '.lmsuperapp', 'comparisons');
+
+interface CompareLaneResultStored {
+  content: string;
+  thinking?: string;
+  tokPerSec?: number;
+  approx?: boolean;
+  stopped?: boolean;
+  error?: string;
+}
+
+interface CompareTurnStored {
+  id: string;
+  user: string;
+  ts: number;
+  left?: CompareLaneResultStored;
+  right?: CompareLaneResultStored;
+}
+
+const cleanCompareLaneResult = (raw: unknown): CompareLaneResultStored | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.content !== 'string') return undefined;
+  return {
+    content: r.content,
+    ...(typeof r.thinking === 'string' && r.thinking ? { thinking: r.thinking } : {}),
+    ...(typeof r.tokPerSec === 'number' && Number.isFinite(r.tokPerSec)
+      ? { tokPerSec: r.tokPerSec }
+      : {}),
+    ...(r.approx === true ? { approx: true } : {}),
+    ...(r.stopped === true ? { stopped: true } : {}),
+    ...(typeof r.error === 'string' && r.error ? { error: r.error.slice(0, 500) } : {})
+  };
+};
+
+const cleanCompareTurns = (raw: unknown): CompareTurnStored[] => {
+  if (!Array.isArray(raw)) return [];
+  const out: CompareTurnStored[] = [];
+  for (const item of raw.slice(-100)) {
+    if (!item || typeof item !== 'object') continue;
+    const t = item as Record<string, unknown>;
+    if (typeof t.user !== 'string' || !t.user.trim()) continue;
+    const left = cleanCompareLaneResult(t.left);
+    const right = cleanCompareLaneResult(t.right);
+    out.push({
+      id:
+        typeof t.id === 'string' && /^[\w-]{1,48}$/.test(t.id)
+          ? t.id
+          : `t${Date.now().toString(36)}`,
+      user: t.user,
+      ts: typeof t.ts === 'number' && Number.isFinite(t.ts) ? t.ts : Date.now(),
+      ...(left ? { left } : {}),
+      ...(right ? { right } : {})
+    });
+  }
+  return out;
+};
+
+const comparePayload = (
+  title: unknown,
+  left: unknown,
+  right: unknown,
+  turns: unknown
+): {
+  title: string;
+  updated: number;
+  left: CompareLaneConfig;
+  right: CompareLaneConfig;
+  turns: CompareTurnStored[];
+} => ({
+  title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : 'Comparison',
+  updated: Date.now(),
+  left: cleanCompareLaneConfig(left),
+  right: cleanCompareLaneConfig(right),
+  turns: cleanCompareTurns(turns)
+});
+
+ipcMain.handle('compare:list', async () => {
+  try {
+    const files = (await readdir(COMPARE_DIR())).filter((f) => f.endsWith('.json'));
+    const items = await Promise.all(
+      files.map(async (f) => {
+        try {
+          const data = JSON.parse(await readFile(path.join(COMPARE_DIR(), f), 'utf8')) as {
+            title?: unknown;
+            updated?: unknown;
+          };
+          return {
+            id: f.replace(/\.json$/, ''),
+            title:
+              typeof data.title === 'string' && data.title.trim() ? data.title : 'Comparison',
+            updated: typeof data.updated === 'number' ? data.updated : 0
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    return items
+      .filter((i): i is { id: string; title: string; updated: number } => i !== null)
+      .sort((a, b) => b.updated - a.updated)
+      .slice(0, 50);
+  } catch {
+    return [];
+  }
+});
+
+ipcMain.handle(
+  'compare:save',
+  async (_e, id: unknown, title: unknown, left: unknown, right: unknown, turns: unknown) => {
+    if (typeof id !== 'string' || !/^[\w-]+$/.test(id)) throw new Error('Bad comparison id');
+    await mkdir(COMPARE_DIR(), { recursive: true });
+    const payload = comparePayload(title, left, right, turns);
+    await writeFile(path.join(COMPARE_DIR(), `${id}.json`), JSON.stringify(payload));
+    return payload;
+  }
+);
+
+ipcMain.handle('compare:load', async (_e, id: unknown) => {
+  if (typeof id !== 'string' || !/^[\w-]+$/.test(id)) throw new Error('Bad comparison id');
+  return JSON.parse(await readFile(path.join(COMPARE_DIR(), `${id}.json`), 'utf8')) as unknown;
+});
+
+ipcMain.handle('compare:rename', async (_e, id: unknown, title: unknown) => {
+  if (typeof id !== 'string' || !/^[\w-]+$/.test(id)) throw new Error('Bad comparison id');
+  const file = path.join(COMPARE_DIR(), `${id}.json`);
+  const data = JSON.parse(await readFile(file, 'utf8')) as { title?: string };
+  data.title =
+    typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : 'Comparison';
+  await writeFile(file, JSON.stringify(data));
+  return { id, title: data.title };
+});
+
+ipcMain.handle('compare:delete', async (_e, id: unknown) => {
+  if (typeof id !== 'string' || !/^[\w-]+$/.test(id)) throw new Error('Bad comparison id');
+  await rm(path.join(COMPARE_DIR(), `${id}.json`), { force: true });
 });
 
 const CHATS_DIR = (): string => path.join(homedir(), '.lmsuperapp', 'chats');
@@ -1023,6 +1300,8 @@ interface StoredChat {
   title: string;
   updated: number;
   messages: StoredMessage[];
+  pinned: boolean;
+  collectionId: string;
 }
 
 const readStoredChats = async (): Promise<StoredChat[]> => {
@@ -1033,12 +1312,23 @@ const readStoredChats = async (): Promise<StoredChat[]> => {
         try {
           const data = JSON.parse(
             await readFile(path.join(CHATS_DIR(), f), 'utf8')
-          ) as { title?: unknown; updated?: unknown; messages?: unknown };
+          ) as {
+            title?: unknown;
+            updated?: unknown;
+            messages?: unknown;
+            pinned?: unknown;
+            collectionId?: unknown;
+          };
           return {
             id: f.replace(/\.json$/, ''),
             title: typeof data.title === 'string' && data.title.trim() ? data.title : 'Chat',
             updated: typeof data.updated === 'number' ? data.updated : 0,
-            messages: cleanMsgs(data.messages)
+            messages: cleanMsgs(data.messages),
+            pinned: data.pinned === true,
+            collectionId:
+              typeof data.collectionId === 'string' && /^[\w-]{1,48}$/.test(data.collectionId)
+                ? data.collectionId
+                : ''
           };
         } catch {
           return null;
@@ -1057,7 +1347,9 @@ ipcMain.handle('chats:list', async () =>
   (await readStoredChats()).slice(0, 20).map((c) => ({
     id: c.id,
     title: c.title,
-    updated: c.updated
+    updated: c.updated,
+    pinned: c.pinned,
+    collectionId: c.collectionId
   }))
 );
 
@@ -1112,6 +1404,8 @@ ipcMain.handle('chats:search', async (_e, rawQuery: unknown, rawDate: unknown) =
         id: chat.id,
         title: chat.title,
         updated: chat.updated,
+        pinned: chat.pinned,
+        collectionId: chat.collectionId,
         snippet,
         matches
       };
@@ -1124,13 +1418,26 @@ ipcMain.handle(
   async (_e, id: unknown, title: unknown, messages: unknown, sampling: unknown) => {
     if (typeof id !== 'string' || !/^[\w-]+$/.test(id)) throw new Error('Bad chat id');
     await mkdir(CHATS_DIR(), { recursive: true });
+    const file = path.join(CHATS_DIR(), `${id}.json`);
+    let prior: { pinned?: unknown; collectionId?: unknown } = {};
+    try {
+      prior = JSON.parse(await readFile(file, 'utf8')) as {
+        pinned?: unknown;
+        collectionId?: unknown;
+      };
+    } catch {}
     const payload = {
       title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : 'Chat',
       updated: Date.now(),
       messages: cleanMsgs(messages),
-      sampling: cleanSampling(sampling)
+      sampling: cleanSampling(sampling),
+      pinned: prior.pinned === true,
+      collectionId:
+        typeof prior.collectionId === 'string' && /^[\w-]{1,48}$/.test(prior.collectionId)
+          ? prior.collectionId
+          : ''
     };
-    await writeFile(path.join(CHATS_DIR(), `${id}.json`), JSON.stringify(payload));
+    await writeFile(file, JSON.stringify(payload));
     return payload;
   }
 );
@@ -1142,6 +1449,29 @@ ipcMain.handle('chats:rename', async (_e, id: unknown, title: unknown) => {
   data.title = typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : 'Chat';
   await writeFile(file, JSON.stringify(data));
   return { id, title: data.title };
+});
+
+ipcMain.handle('chats:updateMeta', async (_e, id: unknown, patch: unknown) => {
+  if (typeof id !== 'string' || !/^[\w-]+$/.test(id)) throw new Error('Bad chat id');
+  const file = path.join(CHATS_DIR(), `${id}.json`);
+  const data = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+  const p = (patch && typeof patch === 'object' ? patch : {}) as Record<string, unknown>;
+  if (typeof p.pinned === 'boolean') data.pinned = p.pinned;
+  if (typeof p.collectionId === 'string') {
+    const collectionId = p.collectionId.trim();
+    if (collectionId && !/^[\w-]{1,48}$/.test(collectionId)) {
+      throw new Error('Bad collection id');
+    }
+    data.collectionId = collectionId;
+  }
+  await writeFile(file, JSON.stringify(data));
+  return {
+    id,
+    title: typeof data.title === 'string' && data.title.trim() ? data.title : 'Chat',
+    updated: typeof data.updated === 'number' ? data.updated : 0,
+    pinned: data.pinned === true,
+    collectionId: typeof data.collectionId === 'string' ? data.collectionId : ''
+  };
 });
 
 ipcMain.handle('chats:delete', async (_e, id: unknown) => {

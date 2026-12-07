@@ -1,6 +1,6 @@
 {
   "name": "lm-superapp",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "LM SuperApp - a desktop home for language models",
   "main": "out/main.js",
   "scripts": {

@@ -14,6 +14,13 @@ export interface LmChatProfile {
   systemPrompt: string;
 }
 
+export interface LmChatCollection {
+  id: string;
+  name: string;
+  profileId: string;
+  pinned: boolean;
+}
+
 export interface LmSettings {
   theme: ThemeName;
   fullscreen: boolean;
@@ -43,6 +50,9 @@ export interface LmSettings {
   updateChannel: 'stable' | 'nightly';
   skippedUpdate: string;
   chatProfiles: LmChatProfile[];
+  chatCollections: LmChatCollection[];
+  favoriteModels: string[];
+  favoriteModelRepos: string[];
 }
 
 export type BackendBuild = 'cpu' | 'vulkan' | 'cuda-12.4' | 'cuda-13.4';
@@ -77,7 +87,10 @@ const DEFAULT_SETTINGS: LmSettings = {
   dateAwareness: true,
   updateChannel: 'stable',
   skippedUpdate: '',
-  chatProfiles: []
+  chatProfiles: [],
+  chatCollections: [],
+  favoriteModels: [],
+  favoriteModelRepos: []
 };
 
 const THEME_VALUES: readonly ThemeName[] = ['dark', 'light', 'midnight', 'sand', 'forest'];
@@ -158,6 +171,9 @@ export async function loadSettings(): Promise<LmSettings> {
     }
     const merged = { ...DEFAULT_SETTINGS, ...data } as LmSettings;
     merged.chatProfiles = cleanChatProfiles(merged.chatProfiles);
+    merged.chatCollections = cleanChatCollections(merged.chatCollections);
+    merged.favoriteModels = cleanStringList(merged.favoriteModels, 50, 1024);
+    merged.favoriteModelRepos = cleanStringList(merged.favoriteModelRepos, 50, 160);
     return merged;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
@@ -166,6 +182,48 @@ export async function loadSettings(): Promise<LmSettings> {
     return { ...DEFAULT_SETTINGS };
   }
 }
+
+const cleanStringList = (raw: unknown, maxItems: number, maxLength: number): string[] => {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const value = item.trim().slice(0, maxLength);
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    out.push(value);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+};
+
+const cleanChatCollections = (raw: unknown): LmChatCollection[] => {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: LmChatCollection[] = [];
+  for (const item of raw.slice(0, 30)) {
+    if (!item || typeof item !== 'object') continue;
+    const c = item as Record<string, unknown>;
+    if (
+      typeof c.id !== 'string' ||
+      !/^[\w-]{1,48}$/.test(c.id) ||
+      seen.has(c.id) ||
+      typeof c.name !== 'string' ||
+      !c.name.trim()
+    ) {
+      continue;
+    }
+    seen.add(c.id);
+    out.push({
+      id: c.id,
+      name: c.name.trim().slice(0, 60),
+      profileId: typeof c.profileId === 'string' && /^[\w-]{1,48}$/.test(c.profileId) ? c.profileId : '',
+      pinned: c.pinned === true
+    });
+  }
+  return out;
+};
 
 const cleanChatProfiles = (raw: unknown): LmChatProfile[] => {
   if (!Array.isArray(raw)) return [];
@@ -305,6 +363,15 @@ export async function patchSettings(
     next.skippedUpdate = patch.skippedUpdate;
   }
   if (Array.isArray(patch.chatProfiles)) next.chatProfiles = cleanChatProfiles(patch.chatProfiles);
+  if (Array.isArray(patch.chatCollections)) {
+    next.chatCollections = cleanChatCollections(patch.chatCollections);
+  }
+  if (Array.isArray(patch.favoriteModels)) {
+    next.favoriteModels = cleanStringList(patch.favoriteModels, 50, 1024);
+  }
+  if (Array.isArray(patch.favoriteModelRepos)) {
+    next.favoriteModelRepos = cleanStringList(patch.favoriteModelRepos, 50, 160);
+  }
   await ensureStorage();
   const out = { ...next, settingsVersion: SETTINGS_VERSION };
   await writeFile(settingsPath(), JSON.stringify(out, null, 2) + '\n', 'utf8');

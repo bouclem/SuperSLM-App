@@ -4,6 +4,7 @@ import {
   chatsExport,
   chatsLoad,
   chatsSave,
+  chatsUpdateMeta,
   getSettings,
   localModels,
   onChatChunk,
@@ -137,6 +138,13 @@ export const mountChat = (root: HTMLElement): void => {
           <p class="chat-empty" id="chat-empty">Pick a model above, then send a message.</p>
         </div>
         <form class="chat-bar" id="chat-form">
+          <div class="chat-context" id="chat-context" data-tip="Estimated tokens in the next request">
+            <div class="chat-context-head">
+              <span>Context</span>
+              <span id="chat-context-text">~0 / 4096</span>
+            </div>
+            <div class="chat-context-bar"><span id="chat-context-fill"></span></div>
+          </div>
           <button class="chat-toggle" id="chat-toggle-think" type="button" aria-label="Toggle model thinking" data-tip="Model thinking">${ICON_BRAIN}</button>
           <button class="chat-toggle" id="chat-toggle-search" type="button" aria-label="Toggle internet search" data-tip="Internet search">${ICON_GLOBE}</button>
           <input
@@ -151,13 +159,6 @@ export const mountChat = (root: HTMLElement): void => {
       </div>
       <aside class="chat-side" id="chat-side" hidden>
         <h3 class="chat-side-title">This chat</h3>
-        <div class="chat-context" id="chat-context" data-tip="Estimated tokens in the next request">
-          <div class="chat-context-head">
-            <span>Context</span>
-            <span id="chat-context-text">~0 / 4096</span>
-          </div>
-          <div class="chat-context-bar"><span id="chat-context-fill"></span></div>
-        </div>
         <div class="chat-profile">
           <span>Profile</span>
           <div id="cs-profile-sel"></div>
@@ -203,6 +204,7 @@ export const mountChat = (root: HTMLElement): void => {
 
   let history: UIMsg[] = [];
   let chatId = newChatId();
+  let pendingCollectionId = '';
   let pending = false;
   let chatCfg = {
     streamReplies: true,
@@ -428,6 +430,14 @@ export const mountChat = (root: HTMLElement): void => {
         chatProfiles = s.chatProfiles;
         profileName.value = '';
         syncProfileSelect();
+        if (s.chatCollections.some((c) => c.profileId === id)) {
+          return patchSettings({
+            chatCollections: s.chatCollections.map((c) =>
+              c.profileId === id ? { ...c, profileId: '' } : c
+            )
+          }).then(() => refreshSideChats());
+        }
+        return undefined;
       })
       .catch((err: unknown) => reportDebug('chat.profileDelete', err));
   });
@@ -585,8 +595,15 @@ export const mountChat = (root: HTMLElement): void => {
       history.map(toStored),
       sampling
     ).then(() => {
-      setActiveSideChat(chatId);
-      refreshSideChats();
+      const collectionId = pendingCollectionId;
+      pendingCollectionId = '';
+      const finish = collectionId
+        ? chatsUpdateMeta(chatId, { collectionId }).then(() => undefined)
+        : Promise.resolve();
+      return finish.then(() => {
+        setActiveSideChat(chatId);
+        refreshSideChats();
+      });
     });
   };
 
@@ -882,16 +899,23 @@ export const mountChat = (root: HTMLElement): void => {
         syncProfileSelect();
         updateContextUsage();
         if (!pending && history.length) renderAll(false);
-        modelSel.setOptions([
+        const favorites = new Set(s.favoriteModels);
+        const options = [
           ...s.localFiles
             .filter((p) => !list.some((m) => m.path === p))
             .map((p) => ({
               value: p,
               label: fileName(p),
-              hint: p.toLowerCase().endsWith('.gguf') ? 'gguf' : 'safetensors'
+              hint: `${favorites.has(p) ? 'favorite ' : ''}${p.toLowerCase().endsWith('.gguf') ? 'gguf' : 'safetensors'}`
             })),
-          ...list.map((m) => ({ value: m.path, label: m.name, hint: m.kind }))
-        ]);
+          ...list.map((m) => ({
+            value: m.path,
+            label: m.name,
+            hint: `${favorites.has(m.path) ? 'favorite ' : ''}${m.kind}`
+          }))
+        ];
+        options.sort((a, b) => Number(favorites.has(b.value)) - Number(favorites.has(a.value)));
+        modelSel.setOptions(options);
         modelSel.setValue(s.modelFile);
       })
       .catch((err: unknown) => console.error('Failed to load models:', err));
@@ -907,6 +931,7 @@ export const mountChat = (root: HTMLElement): void => {
     chatsLoad(id)
       .then((chat) => {
         chatId = id;
+        pendingCollectionId = '';
         chatTitleOverride = chat.title;
         sampling = { ...DEFAULT_SAMPLING, ...chat.sampling };
         measuredContext = null;
@@ -922,11 +947,12 @@ export const mountChat = (root: HTMLElement): void => {
     if (id === chatId) chatTitleOverride = title;
   });
 
-  setNewChatHandler(() => {
+  setNewChatHandler((collectionId = '', profile?: LmSampling) => {
     history = [];
     chatId = newChatId();
+    pendingCollectionId = collectionId;
     chatTitleOverride = null;
-    sampling = { ...DEFAULT_SAMPLING };
+    sampling = profile ? { ...profile } : { ...DEFAULT_SAMPLING };
     measuredContext = null;
     fillPanel();
     syncProfileSelect();
