@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.9 - 2026-12-06
+## 0.3.9 - 2026-12-07
 
 - Chat search is now a sidebar button opening a small overlay with text search, exact-date filtering, snippets, clear/close controls, and recent chats when unfiltered
 - Pinned conversations: sidebar chat rows can be pinned/unpinned and pinned chats appear in a dedicated top section; pin state is stored in each chat file and survives later auto-saves
